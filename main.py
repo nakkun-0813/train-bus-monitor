@@ -188,7 +188,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS 先発→次発の順次パタパタ対応版）
+# 2. フロントエンド（HTML/CSS/JS 先発終了後に次発が動く仕様）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
@@ -242,7 +242,7 @@ HTML_CONTENT = """
       box-shadow: 0 1px 0 rgba(255,255,255,0.1);
   }
   
-  /* 高速パタパタ中の回転アニメーション（約3秒用に微調整） */
+  /* 高速パタパタ中の回転アニメーション（約3秒用） */
   @keyframes flapFast {
       0% { transform: perspective(400px) rotateX(0deg); }
       50% { transform: perspective(400px) rotateX(-90deg); }
@@ -352,7 +352,7 @@ function triggerFlap(element, mode, finalData, delayMs) {
     setTimeout(() => {
         let count = 0;
         const interval = 100; 
-        const duration = 3000; // 3秒間に短縮
+        const duration = 3000; // パタパタ継続時間 3秒
         const maxCount = Math.floor(duration / interval);
         
         let currentIndex = Math.floor(Math.random() * 20); 
@@ -445,9 +445,10 @@ async function fetchTransitData() {
                         const typePanel = row.querySelector('.type-panel');
                         const destPanel = row.querySelector('.dest-panel');
                         
-                        // 【先発(index=0)が動いた後、少し遅れて次発(index=1)がパタパタするタイムラグ】
-                        // 先発は 0msスタート、次発は 1200ms(1.2秒)遅れてパタパタ開始
-                        const rowDelay = index * 1200; 
+                        // 【先発(index=0)が完全に終わった後に次発(index=1)が動き出すタイミング設計】
+                        // 先発は 0ms からスタート (終了は約3.6秒後)
+                        // 次発は先発のパタパタと余韻を考慮し、3800ms (3.8秒) 遅れてスタートさせる
+                        const rowDelay = index === 0 ? 0 : 3800;
 
                         triggerFlap(timePanel, 'time', info.time, rowDelay);
                         triggerFlap(typePanel, 'type', {text: info.type, cls: typeClass}, rowDelay + 300);
