@@ -194,7 +194,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS 時分独立・先発次発独立パタパタ）
+# 2. フロントエンド（HTML/CSS/JS 駅名・停留所名明記版）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
@@ -209,10 +209,13 @@ HTML_CONTENT = """
   .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex: 1; margin-bottom: 15px; }
   .column { border: 2px solid #333; display: flex; flex-direction: column; background-color: #111; border-radius: 8px; overflow: hidden; }
   
-  .header { padding: 10px; font-size: 1.1rem; font-weight: bold; color: #000; text-align: center; }
+  .header { padding: 8px 10px; font-weight: bold; color: #000; text-align: center; }
+  .header .line-title { font-size: 1.1rem; line-height: 1.2; }
+  .header .station-title { font-size: 0.95rem; font-weight: normal; margin-top: 2px; }
   .umeda { background-color: #cce0ff; }
   .takarazuka { background-color: #ffd9b3; }
   .bus { background-color: #ccffcc; }
+
   .direction { text-align: center; font-size: 1.4rem; padding: 10px 0; border-bottom: 2px solid #555; background-color: #222; }
   .direction span { font-size: 0.9rem; color: #aaa; }
   
@@ -335,20 +338,39 @@ HTML_CONTENT = """
 <body>
 
 <div class="board">
+  <!-- 電車：池田駅 梅田方面 -->
   <div class="column" id="col-umeda">
-    <div class="header umeda">宝塚本線 Takarazuka Line</div>
+    <div class="header umeda">
+      <div class="line-title">阪急電鉄 宝塚線</div>
+      <div class="station-title">池田駅 / Ikeda Sta.</div>
+    </div>
     <div class="direction">大阪梅田方面<br><span>for Osaka-umeda</span><br><div class="walk-badge">🚶 徒歩15分考慮</div></div>
   </div>
+
+  <!-- 電車：池田駅 宝塚方面 -->
   <div class="column" id="col-takarazuka">
-    <div class="header takarazuka">宝塚本線 Takarazuka Line</div>
+    <div class="header takarazuka">
+      <div class="line-title">阪急電鉄 宝塚線</div>
+      <div class="station-title">池田駅 / Ikeda Sta.</div>
+    </div>
     <div class="direction">宝塚方面<br><span>for Takarazuka</span><br><div class="walk-badge">🚶 徒歩15分考慮</div></div>
   </div>
+
+  <!-- バス：五月山公園・大広寺 池田駅方面 -->
   <div class="column" id="col-bus-ikeda">
-    <div class="header bus">阪急バス Hankyu Bus</div>
+    <div class="header bus">
+      <div class="line-title">阪急バス</div>
+      <div class="station-title">五月山公園・大広寺（西向き）</div>
+    </div>
     <div class="direction">池田駅 方面<br><span>for Ikeda Sta.</span><br><div class="walk-badge">🚶 徒歩5分考慮</div></div>
   </div>
+
+  <!-- バス：五月山公園・大広寺 石橋・空港方面 -->
   <div class="column" id="col-bus-ishibashi">
-    <div class="header bus">阪急バス Hankyu Bus</div>
+    <div class="header bus">
+      <div class="line-title">阪急バス</div>
+      <div class="station-title">五月山公園・大広寺（東向き）</div>
+    </div>
     <div class="direction">石橋・大阪空港 方面<br><span>for Ishibashi / Airport</span><br><div class="walk-badge">🚶 徒歩5分考慮</div></div>
   </div>
 </div>
