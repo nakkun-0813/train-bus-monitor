@@ -3,102 +3,312 @@ from fastapi.responses import HTMLResponse
 import requests
 from bs4 import BeautifulSoup
 from datetime import datetime, timezone, timedelta
-import jpholiday  # 日本の祝日判定モジュール
+import jpholiday
 
 app = FastAPI()
 JST = timezone(timedelta(hours=+9), 'JST')
 
 # ==========================================
-# 1. 時刻表データ（データベース）
+# 1. 時刻表データ（行き先・種別 完全対応版）
 # ==========================================
-def generate_dummy_timetable(start_hour, end_hour, interval):
-    """テスト用のダミー時刻表"""
-    times = []
-    for h in range(start_hour, end_hour):
-        for m in range(0, 60, interval):
-            times.append(f"{h:02d}:{m:02d}")
-    return times
-
-# 平日(weekday)と土休日(weekend)を分けて定義
 TIMETABLE = {
     "umeda": {
-        "weekday": generate_dummy_timetable(5, 25, 10), # 平日は10分間隔
-        "weekend": generate_dummy_timetable(5, 24, 15)  # 土休日は15分間隔
+        "weekday": [
+            "04:30", "04:41", "04:59",
+            "05:20", "05:40", "05:52",
+            "06:00::急行", "06:03", "06:09", "06:15", "06:19::急行", "06:25", "06:28::急行", "06:33", "06:36::急行", "06:39", "06:41::通勤特急", "06:43::急行", "06:46", "06:48", "06:52::直通特急", "06:54::準急", "06:56",
+            "07:00::通勤特急", "07:03::準急", "07:05", "07:08::直通特急", "07:10::急行", "07:13", "07:16::通勤特急", "07:18::準急", "07:21", "07:24::直通特急", "07:27::急行", "07:32::通勤特急", "07:35::準急", "07:38", "07:41::直通特急", "07:44::急行", "07:49::通勤特急", "07:52::準急", "07:55", "07:58::直通特急",
+            "08:01::急行", "08:06::通勤特急", "08:09::準急", "08:11", "08:15::直通特急", "08:18::急行", "08:20", "08:23::通勤特急", "08:26::準急", "08:29", "08:32::直通特急", "08:36::急行", "08:38", "08:45::急行", "08:48", "08:55::急行", "08:58",
+            "09:05::急行", "09:08", "09:15::急行", "09:17", "09:25::急行", "09:28", "09:35::急行", "09:38", "09:45::急行", "09:48", "09:55::急行", "09:58",
+            "10:05::急行", "10:08", "10:15::急行", "10:18", "10:25::急行", "10:28", "10:35::急行", "10:38", "10:45::急行", "10:48", "10:55::急行", "10:58",
+            "11:05::急行", "11:08", "11:15::急行", "11:18", "11:25::急行", "11:28", "11:35::急行", "11:38", "11:45::急行", "11:48", "11:55::急行", "11:58",
+            "12:05::急行", "12:08", "12:15::急行", "12:18", "12:25::急行", "12:28", "12:35::急行", "12:38", "12:45::急行", "12:48", "12:55::急行", "12:58",
+            "13:05::急行", "13:08", "13:15::急行", "13:18", "13:25::急行", "13:28", "13:35::急行", "13:38", "13:45::急行", "13:48", "13:55::急行", "13:58",
+            "14:05::急行", "14:08", "14:15::急行", "14:18", "14:25::急行", "14:28", "14:35::急行", "14:38", "14:45::急行", "14:48", "14:55::急行", "14:58",
+            "15:05::急行", "15:08", "15:15::急行", "15:18", "15:25::急行", "15:28", "15:35::急行", "15:38", "15:45::急行", "15:48", "15:55::急行", "15:58",
+            "16:05::急行", "16:08", "16:15::急行", "16:18", "16:25::急行", "16:28", "16:35::急行", "16:38", "16:45::急行", "16:48", "16:55::急行", "16:58",
+            "17:05::急行", "17:08", "17:12::急行", "17:18", "17:22::急行", "17:25", "17:28", "17:32::急行", "17:35", "17:38", "17:42::急行", "17:45", "17:48", "17:52::急行", "17:55", "17:58",
+            "18:03", "18:06::急行", "18:10::急行", "18:14::急行", "18:18", "18:20::急行", "18:24::急行", "18:28", "18:30::急行", "18:34::急行", "18:38", "18:40::急行", "18:44::急行", "18:48", "18:50::急行", "18:54::急行", "18:58",
+            "19:00", "19:04", "19:08", "19:11", "19:14", "19:18", "19:20", "19:24", "19:28", "19:32", "19:34", "19:38", "19:40", "19:47", "19:51", "19:57",
+            "20:00", "20:07", "20:11", "20:17", "20:20", "20:27", "20:31", "20:37", "20:40", "20:47", "20:50", "20:57",
+            "21:02", "21:11", "21:13", "21:22", "21:25", "21:33", "21:37", "21:45", "21:49", "21:57",
+            "22:01", "22:09", "22:13", "22:21", "22:25", "22:33", "22:37", "22:45", "22:48",
+            "23:14", "23:15", "23:18", "23:40", "23:55:豊中:普通"
+        ],
+        "weekend": [
+            "04:30", "04:41", "04:59",
+            "05:20", "05:40", "05:52",
+            "06:00", "06:14", "06:21::急行", "06:24", "06:35::急行", "06:37", "06:44::急行", "06:47", "06:54::急行", "06:57",
+            "07:05::急行", "07:07", "07:14::急行", "07:17", "07:24::急行", "07:27", "07:34::急行", "07:37", "07:44::急行", "07:47", "07:54::急行", "07:57",
+            "08:04::急行", "08:07", "08:14::急行", "08:17", "08:24::急行", "08:27", "08:34::急行", "08:37", "08:44::急行", "08:47", "08:55::急行", "08:58",
+            "09:05::急行", "09:08", "09:14::急行", "09:17", "09:25::急行", "09:28", "09:35::急行", "09:38", "09:45::急行", "09:48", "09:55::急行", "09:58",
+            "10:05::急行", "10:08", "10:15::急行", "10:18", "10:25::急行", "10:28", "10:35::急行", "10:38", "10:45::急行", "10:48", "10:55::急行", "10:58",
+            "11:05::急行", "11:08", "11:15::急行", "11:18", "11:25::急行", "11:28", "11:35::急行", "11:38", "11:45::急行", "11:48", "11:55::急行", "11:58",
+            "12:05::急行", "12:08", "12:15::急行", "12:18", "12:25::急行", "12:28", "12:35::急行", "12:38", "12:45::急行", "12:48", "12:55::急行", "12:58",
+            "13:05::急行", "13:08", "13:15::急行", "13:18", "13:25::急行", "13:28", "13:35::急行", "13:38", "13:45::急行", "13:48", "13:55::急行", "13:58",
+            "14:05::急行", "14:08", "14:15::急行", "14:18", "14:25::急行", "14:28", "14:35::急行", "14:38", "14:45::急行", "14:48", "14:55::急行", "14:58",
+            "15:05::急行", "15:08", "15:15::急行", "15:18", "15:25::急行", "15:28", "15:35::急行", "15:38", "15:45::急行", "15:48", "15:55::急行", "15:58",
+            "16:05::急行", "16:08", "16:15::急行", "16:18", "16:25::急行", "16:28", "16:35::急行", "16:38", "16:45::急行", "16:48", "16:55::急行", "16:58",
+            "17:05::急行", "17:08", "17:15::急行", "17:18", "17:25::急行", "17:28", "17:35::急行", "17:38", "17:45::急行", "17:48", "17:55::急行", "17:58",
+            "18:05::急行", "18:08", "18:15::急行", "18:18", "18:25::急行", "18:28", "18:35::急行", "18:38", "18:45::急行", "18:48", "18:55::急行", "18:58",
+            "19:00", "19:06::急行", "19:13", "19:20::急行", "19:25", "19:32::急行", "19:37", "19:44::急行", "19:49", "19:56::急行",
+            "20:01", "20:08::急行", "20:13", "20:20::急行", "20:25", "20:32::急行", "20:37", "20:44::急行", "20:48", "20:55::急行",
+            "21:00", "21:07::急行", "21:13", "21:20::急行", "21:25", "21:32::急行", "21:41", "21:50::急行", "21:54",
+            "22:05::急行", "22:09", "22:20::急行", "22:24", "22:30", "22:40", "22:48", "22:55",
+            "23:03", "23:10", "23:18", "23:25", "23:40", "23:55:豊中:普通"
+        ]
     },
     "takarazuka": {
-        "weekday": generate_dummy_timetable(5, 25, 10),
-        "weekend": generate_dummy_timetable(5, 24, 15)
+        "weekday": [
+            "05:04", "05:25", "05:45",
+            "06:05", "06:14", "06:25", "06:38", "06:49::急行", "06:58",
+            "07:05::急行", "07:07:雲雀丘花屋敷", "07:15::急行", "07:24::急行", "07:27:雲雀丘花屋敷", "07:30::急行", "07:40::急行", "07:47:雲雀丘花屋敷", "07:50::急行", "07:58::急行",
+            "08:04:雲雀丘花屋敷", "08:07::急行", "08:15::急行", "08:18:雲雀丘花屋敷", "08:23::急行", "08:27:雲雀丘花屋敷", "08:30::急行", "08:34:雲雀丘花屋敷", "08:37:川西能勢口", "08:39::急行", "08:44:雲雀丘花屋敷", "08:47::急行", "08:51:雲雀丘花屋敷", "08:53:雲雀丘花屋敷", "08:56::急行",
+            "09:01:雲雀丘花屋敷", "09:04::急行", "09:07:雲雀丘花屋敷", "09:10:雲雀丘花屋敷", "09:12::急行", "09:18:川西能勢口", "09:20::急行", "09:24:雲雀丘花屋敷", "09:27:雲雀丘花屋敷", "09:29::急行", "09:34:雲雀丘花屋敷", "09:36:雲雀丘花屋敷", "09:39::急行", "09:46:雲雀丘花屋敷", "09:49::急行", "09:56:雲雀丘花屋敷", "09:59::急行",
+            "10:06:雲雀丘花屋敷:普通", "10:09::急行", "10:16:雲雀丘花屋敷:普通", "10:19::急行", "10:26:雲雀丘花屋敷:普通", "10:29::急行", "10:36:雲雀丘花屋敷:普通", "10:39::急行", "10:46:雲雀丘花屋敷:普通", "10:49::急行", "10:56:雲雀丘花屋敷:普通", "10:59::急行",
+            "11:06:雲雀丘花屋敷:普通", "11:09::急行", "11:16:雲雀丘花屋敷:普通", "11:19::急行", "11:26:雲雀丘花屋敷:普通", "11:29::急行", "11:36:雲雀丘花屋敷:普通", "11:39::急行", "11:46:雲雀丘花屋敷:普通", "11:49::急行", "11:56:雲雀丘花屋敷:普通", "11:59::急行",
+            "12:06:雲雀丘花屋敷:普通", "12:09::急行", "12:16:雲雀丘花屋敷:普通", "12:19::急行", "12:26:雲雀丘花屋敷:普通", "12:29::急行", "12:36:雲雀丘花屋敷:普通", "12:39::急行", "12:46:雲雀丘花屋敷:普通", "12:49::急行", "12:56:雲雀丘花屋敷:普通", "12:59::急行",
+            "13:06:雲雀丘花屋敷:普通", "13:09::急行", "13:16:雲雀丘花屋敷:普通", "13:19::急行", "13:26:雲雀丘花屋敷:普通", "13:29::急行", "13:36:雲雀丘花屋敷:普通", "13:39::急行", "13:46:雲雀丘花屋敷:普通", "13:49::急行", "13:56:雲雀丘花屋敷:普通", "13:59::急行",
+            "14:06:雲雀丘花屋敷:普通", "14:09::急行", "14:16:雲雀丘花屋敷:普通", "14:19::急行", "14:26:雲雀丘花屋敷:普通", "14:29::急行", "14:36:雲雀丘花屋敷:普通", "14:39::急行", "14:46:雲雀丘花屋敷:普通", "14:49::急行", "14:56:雲雀丘花屋敷:普通", "14:59::急行",
+            "15:06:雲雀丘花屋敷:普通", "15:09::急行", "15:16:雲雀丘花屋敷:普通", "15:19::急行", "15:26:雲雀丘花屋敷:普通", "15:29::急行", "15:36:雲雀丘花屋敷:普通", "15:39::急行", "15:46:雲雀丘花屋敷:普通", "15:49::急行", "15:56:雲雀丘花屋敷:普通", "15:59::急行",
+            "16:06:雲雀丘花屋敷:普通", "16:09::急行", "16:16:雲雀丘花屋敷:普通", "16:19::急行", "16:26:雲雀丘花屋敷:普通", "16:29::急行", "16:36:雲雀丘花屋敷:普通", "16:39::急行", "16:46:雲雀丘花屋敷:普通", "16:49::急行", "16:56:雲雀丘花屋敷:普通", "16:59::急行",
+            "17:06:雲雀丘花屋敷:普通", "17:09::急行", "17:16:雲雀丘花屋敷:普通", "17:19::急行", "17:27:雲雀丘花屋敷:普通", "17:29::急行", "17:37:雲雀丘花屋敷:普通", "17:39::急行", "17:47:雲雀丘花屋敷:普通", "17:49::急行", "17:57:雲雀丘花屋敷:普通", "17:59::急行",
+            "18:07::急行", "18:10::急行", "18:12:雲雀丘花屋敷", "18:15:川西能勢口:急行", "18:18:日生中央:特急", "18:22::急行", "18:25::急行", "18:30:雲雀丘花屋敷", "18:32:川西能勢口:急行", "18:35:日生中央:特急", "18:38::急行", "18:42::急行", "18:45::急行", "18:50:雲雀丘花屋敷", "18:52:川西能勢口:急行", "18:55:日生中央:特急", "18:58::急行",
+            "19:10::急行", "19:12:川西能勢口:急行", "19:15:日生中央:特急", "19:18::急行", "19:22::急行", "19:25::急行", "19:26:川西能勢口:急行", "19:30", "19:32:日生中央:特急", "19:35::急行", "19:38::急行", "19:42::急行", "19:45::急行", "19:50:雲雀丘花屋敷", "19:52:川西能勢口:急行", "19:55:日生中央:特急", "19:58::急行",
+            "20:10", "20:12:川西能勢口:急行", "20:15:日生中央:特急", "20:18::急行", "20:22::急行", "20:25", "20:30", "20:32:日生中央:特急", "20:40", "20:42:雲雀丘花屋敷", "20:47", "20:49:雲雀丘花屋敷", "20:57", "20:59:雲雀丘花屋敷",
+            "21:07::急行", "21:09:雲雀丘花屋敷", "21:17", "21:20:雲雀丘花屋敷", "21:27", "21:31:雲雀丘花屋敷", "21:39", "21:43:雲雀丘花屋敷", "21:51", "21:55:雲雀丘花屋敷",
+            "22:03", "22:07:雲雀丘花屋敷:急行", "22:15", "22:19:雲雀丘花屋敷:急行", "22:27", "22:31:雲雀丘花屋敷:急行", "22:39", "22:43:雲雀丘花屋敷:急行", "22:51", "22:55:雲雀丘花屋敷:急行",
+            "23:03", "23:07:雲雀丘花屋敷:急行", "23:15", "23:19:雲雀丘花屋敷:急行", "23:27", "23:34:雲雀丘花屋敷:急行", "23:39", "23:45:雲雀丘花屋敷:急行", "23:49::急行",
+            "00:00:雲雀丘花屋敷", "00:04::急行", "00:15:雲雀丘花屋敷", "00:25:雲雀丘花屋敷", "00:35:雲雀丘花屋敷"
+        ],
+        "weekend": [
+            "05:04", "05:25", "05:45",
+            "06:05", "06:17", "06:25", "06:40", "06:50:雲雀丘花屋敷", "06:53::急行",
+            "07:00:雲雀丘花屋敷", "07:07::急行", "07:14:雲雀丘花屋敷", "07:19::急行", "07:26:雲雀丘花屋敷", "07:29::急行", "07:36:雲雀丘花屋敷", "07:39::急行", "07:46:雲雀丘花屋敷", "07:49::急行", "07:56:雲雀丘花屋敷", "07:59::急行",
+            "08:06:雲雀丘花屋敷", "08:09::急行", "08:16:雲雀丘花屋敷", "08:19::急行", "08:26:雲雀丘花屋敷", "08:29::急行", "08:36:雲雀丘花屋敷", "08:39::急行", "08:46:雲雀丘花屋敷", "08:49::急行", "08:56:雲雀丘花屋敷", "08:59::急行",
+            "09:06:雲雀丘花屋敷", "09:09::急行", "09:16:雲雀丘花屋敷", "09:19::急行", "09:26:雲雀丘花屋敷", "09:29::急行", "09:36:雲雀丘花屋敷", "09:39::急行", "09:46:雲雀丘花屋敷", "09:49::急行", "09:56:雲雀丘花屋敷", "09:59::急行",
+            "10:06:雲雀丘花屋敷:普通", "10:09::急行", "10:16:雲雀丘花屋敷:普通", "10:19::急行", "10:26:雲雀丘花屋敷:普通", "10:29::急行", "10:36:雲雀丘花屋敷:普通", "10:39::急行", "10:46:雲雀丘花屋敷:普通", "10:49::急行", "10:56:雲雀丘花屋敷:普通", "10:59::急行",
+            "11:06:雲雀丘花屋敷:普通", "11:09::急行", "11:16:雲雀丘花屋敷:普通", "11:19::急行", "11:26:雲雀丘花屋敷:普通", "11:29::急行", "11:36:雲雀丘花屋敷:普通", "11:39::急行", "11:46:雲雀丘花屋敷:普通", "11:49::急行", "11:56:雲雀丘花屋敷:普通", "11:59::急行",
+            "12:06:雲雀丘花屋敷:普通", "12:09::急行", "12:16:雲雀丘花屋敷:普通", "12:19::急行", "12:26:雲雀丘花屋敷:普通", "12:29::急行", "12:36:雲雀丘花屋敷:普通", "12:39::急行", "12:46:雲雀丘花屋敷:普通", "12:49::急行", "12:56:雲雀丘花屋敷:普通", "12:59::急行",
+            "13:06:雲雀丘花屋敷:普通", "13:09::急行", "13:16:雲雀丘花屋敷:普通", "13:19::急行", "13:26:雲雀丘花屋敷:普通", "13:29::急行", "13:36:雲雀丘花屋敷:普通", "13:39::急行", "13:46:雲雀丘花屋敷:普通", "13:49::急行", "13:56:雲雀丘花屋敷:普通", "13:59::急行",
+            "14:06:雲雀丘花屋敷:普通", "14:09::急行", "14:16:雲雀丘花屋敷:普通", "14:19::急行", "14:26:雲雀丘花屋敷:普通", "14:29::急行", "14:36:雲雀丘花屋敷:普通", "14:39::急行", "14:46:雲雀丘花屋敷:普通", "14:49::急行", "14:56:雲雀丘花屋敷:普通", "14:59::急行",
+            "15:06:雲雀丘花屋敷:普通", "15:09::急行", "15:16:雲雀丘花屋敷:普通", "15:19::急行", "15:26:雲雀丘花屋敷:普通", "15:29::急行", "15:36:雲雀丘花屋敷:普通", "15:39::急行", "15:46:雲雀丘花屋敷:普通", "15:49::急行", "15:56:雲雀丘花屋敷:普通", "15:59::急行",
+            "16:06:雲雀丘花屋敷:普通", "16:09::急行", "16:16:雲雀丘花屋敷:普通", "16:19::急行", "16:26:雲雀丘花屋敷:普通", "16:29::急行", "16:36:雲雀丘花屋敷:普通", "16:39::急行", "16:46:雲雀丘花屋敷:普通", "16:49::急行", "16:56:雲雀丘花屋敷:普通", "16:59::急行",
+            "17:06:雲雀丘花屋敷:普通", "17:09::急行", "17:16:雲雀丘花屋敷:普通", "17:19::急行", "17:26:雲雀丘花屋敷:普通", "17:29::急行", "17:36:雲雀丘花屋敷:普通", "17:39::急行", "17:46:雲雀丘花屋敷:普通", "17:49::急行", "17:56:雲雀丘花屋敷:普通", "17:59::急行",
+            "18:06:雲雀丘花屋敷:普通", "18:09::急行", "18:16:雲雀丘花屋敷:普通", "18:19::急行", "18:26:雲雀丘花屋敷:普通", "18:29::急行", "18:36:雲雀丘花屋敷:普通", "18:39::急行", "18:46:雲雀丘花屋敷:普通", "18:49::急行", "18:56:雲雀丘花屋敷:普通", "18:59::急行",
+            "19:06:雲雀丘花屋敷", "19:09::急行", "19:16:雲雀丘花屋敷", "19:19::急行", "19:26:雲雀丘花屋敷", "19:31::急行", "19:38:雲雀丘花屋敷", "19:43::急行", "19:50:雲雀丘花屋敷", "19:55::急行",
+            "20:02:雲雀丘花屋敷", "20:07::急行", "20:14:雲雀丘花屋敷", "20:19::急行", "20:26:雲雀丘花屋敷", "20:31::急行", "20:38:雲雀丘花屋敷", "20:43::急行", "20:50:雲雀丘花屋敷", "20:55::急行",
+            "21:02:雲雀丘花屋敷", "21:07::急行", "21:14:雲雀丘花屋敷", "21:19::急行", "21:26:雲雀丘花屋敷", "21:31::急行", "21:38:雲雀丘花屋敷", "21:43::急行", "21:50:雲雀丘花屋敷", "21:55::急行",
+            "22:07::急行", "22:14:雲雀丘花屋敷", "22:19::急行", "22:30:雲雀丘花屋敷", "22:34::急行", "22:45:雲雀丘花屋敷", "22:49::急行",
+            "23:00:雲雀丘花屋敷", "23:04::急行", "23:15:雲雀丘花屋敷", "23:19::急行", "23:30:雲雀丘花屋敷", "23:34::急行", "23:45:雲雀丘花屋敷", "23:49::急行",
+            "00:00:雲雀丘花屋敷", "00:04::急行", "00:15:雲雀丘花屋敷", "00:25:雲雀丘花屋敷", "00:35:雲雀丘花屋敷"
+        ]
     },
     "bus_ikeda": {
-        "weekday": generate_dummy_timetable(6, 23, 20),
-        "weekend": generate_dummy_timetable(6, 23, 30)
+        "weekday": [
+            "05:47", "06:07", "06:27", "06:45", "06:55",
+            "07:05", "07:15", "07:25", "07:35", "07:45", "07:59",
+            "08:13", "08:26", "08:40", "08:58",
+            "09:18", "09:38", "09:58",
+            "10:18", "10:42", "10:54",
+            "11:18", "11:42", "11:54",
+            "12:18", "12:42", "12:54",
+            "13:18", "13:42", "13:54",
+            "14:18", "14:42", "14:54",
+            "15:18", "15:42", "15:54",
+            "16:18", "16:38", "16:58",
+            "17:18", "17:38", "17:58",
+            "18:18", "18:38", "18:58",
+            "19:18", "19:42",
+            "20:18",
+            "21:18",
+            "22:18"
+        ],
+        "weekend": [
+            "06:09", "06:44",
+            "07:13", "07:38", "07:58",
+            "08:18", "08:38", "08:58",
+            "09:18", "09:38", "09:58",
+            "10:18", "10:42", "10:54",
+            "11:18", "11:42", "11:54",
+            "12:18", "12:42", "12:54",
+            "13:18", "13:42", "13:54",
+            "14:18", "14:42", "14:54",
+            "15:18", "15:42", "15:54",
+            "16:18", "16:42", "16:54",
+            "17:18", "17:48",
+            "18:18", "18:48",
+            "19:18", "19:48",
+            "20:18", "20:48",
+            "21:18", "21:48",
+            "22:28"
+        ]
     },
     "bus_ishibashi": {
-        "weekday": generate_dummy_timetable(6, 23, 30),
-        "weekend": generate_dummy_timetable(6, 23, 40)
+        "weekday": [
+            "06:05:ダイハツ本社前", "06:15", "06:25:大阪国際空港", "06:35", "06:45", "06:55",
+            "07:05:ダイハツ本社前", "07:12", "07:19", "07:26", "07:33", "07:41", "07:53", "07:58",
+            "08:05:ダイハツ本社前", "08:17", "08:29:井口堂", "08:41", "08:53",
+            "09:05:ダイハツ本社前", "09:17", "09:29:井口堂", "09:41", "09:53",
+            "10:05:大阪国際空港", "10:17", "10:29:井口堂", "10:41", "10:53",
+            "11:05:ダイハツ本社前", "11:17", "11:29:井口堂", "11:41", "11:53",
+            "12:05:大阪国際空港", "12:17", "12:29:井口堂", "12:41", "12:53",
+            "13:05:ダイハツ本社前", "13:17", "13:29:井口堂", "13:41", "13:53",
+            "14:05:大阪国際空港", "14:17", "14:29:井口堂", "14:41", "14:53",
+            "15:05:ダイハツ本社前", "15:17", "15:29:井口堂", "15:41", "15:53",
+            "16:05:大阪国際空港", "16:17", "16:29:井口堂", "16:40", "16:50",
+            "17:00:大阪国際空港", "17:10:ダイハツ本社前", "17:20", "17:30:井口堂", "17:40", "17:50",
+            "18:00:大阪国際空港", "18:10:ダイハツ本社前", "18:20", "18:25", "18:30:井口堂", "18:40:井口堂", "18:45", "18:50",
+            "19:00:井口堂", "19:05", "19:10:ダイハツ本社前", "19:20", "19:25", "19:30", "19:40:井口堂", "19:45", "19:50:井口堂",
+            "20:00", "20:05", "20:10:井口堂", "20:20:井口堂", "20:30", "20:40:井口堂", "20:50:井口堂",
+            "21:00", "21:10", "21:20", "21:32", "21:44", "21:56:井口堂",
+            "22:08", "22:17", "22:20:井口堂", "22:35", "22:37:井口堂", "22:55:井口堂",
+            "23:08", "23:20:井口堂", "23:35:井口堂"
+        ],
+        "weekend": [
+            "06:05:ダイハツ本社前", "06:20", "06:25:大阪国際空港", "06:35", "06:45", "06:50",
+            "07:05:ダイハツ本社前", "07:20", "07:35", "07:50",
+            "08:05:ダイハツ本社前", "08:17", "08:29:井口堂", "08:41", "08:53",
+            "09:05:ダイハツ本社前", "09:17", "09:29:井口堂", "09:41", "09:53",
+            "10:05:大阪国際空港", "10:17", "10:29:井口堂", "10:41", "10:53",
+            "11:05:ダイハツ本社前", "11:17", "11:29:井口堂", "11:41", "11:53",
+            "12:05:大阪国際空港", "12:17", "12:29:井口堂", "12:41", "12:53",
+            "13:05:ダイハツ本社前", "13:17", "13:29:井口堂", "13:41", "13:53",
+            "14:05:大阪国際空港", "14:17", "14:29:井口堂", "14:41", "14:53",
+            "15:05:ダイハツ本社前", "15:17", "15:29:井口堂", "15:40", "15:50",
+            "16:00", "16:10", "16:20", "16:29", "16:30", "16:40", "16:50",
+            "17:00:大阪国際空港", "17:10:ダイハツ本社前", "17:20", "17:30", "17:40", "17:50",
+            "18:00:大阪国際空港", "18:10:ダイハツ本社前", "18:20", "18:30", "18:42", "18:54",
+            "19:00:井口堂", "19:06", "19:18", "19:30", "19:42", "19:54",
+            "20:06:井口堂", "20:18", "20:30", "20:42", "20:54:井口堂",
+            "21:15", "21:20", "21:45",
+            "22:06:井口堂", "22:20:井口堂"
+        ]
     }
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS）
+# 2. フロントエンド（HTML/CSS/JS パタパタアニメーション搭載版）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>運行情報モニタ</title>
 <style>
-  body { background-color: #050505; color: #ffffff; font-family: 'Meiryo', sans-serif; margin: 0; padding: 10px; overflow: hidden; display: flex; flex-direction: column; height: 95vh;}
-  .board { display: flex; gap: 10px; flex: 1; margin-bottom: 10px; }
-  .column { flex: 1; border: 2px solid #333; display: flex; flex-direction: column; }
-  .header { padding: 10px; font-size: 1.1rem; font-weight: bold; color: #000; }
+  body { background-color: #050505; color: #ffffff; font-family: 'Meiryo', sans-serif; margin: 0; padding: 10px; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
+  
+  .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex: 1; margin-bottom: 15px; }
+  .column { border: 2px solid #333; display: flex; flex-direction: column; background-color: #111; border-radius: 8px; overflow: hidden; }
+  
+  .header { padding: 10px; font-size: 1.1rem; font-weight: bold; color: #000; text-align: center; }
   .umeda { background-color: #cce0ff; }
   .takarazuka { background-color: #ffd9b3; }
   .bus { background-color: #ccffcc; }
-  .direction { text-align: center; font-size: 1.5rem; padding: 15px 0; border-bottom: 2px solid #555; }
-  .row { padding: 15px; border-bottom: 1px solid #333; flex: 1; display: flex; flex-direction: column; justify-content: center; }
-  .order { font-size: 1.1rem; color: #aaa; margin-bottom: 5px; }
-  .train-info { display: flex; align-items: center; justify-content: space-between; }
-  .time { font-size: 3rem; font-weight: bold; font-family: monospace; letter-spacing: -2px; }
-  .type { padding: 5px 10px; font-size: 1.3rem; font-weight: bold; border: 2px solid #fff; border-radius: 4px; }
-  .local { background-color: #000; color: #fff; }
-  .destination { font-size: 2.2rem; font-weight: bold; text-align: right; width: 100%; margin-top: 10px; }
-  .ended { text-align:center; padding-top: 20px; font-size: 1.6rem; font-weight:bold; color:#ff9999; line-height: 1.5; }
+  .direction { text-align: center; font-size: 1.4rem; padding: 10px 0; border-bottom: 2px solid #555; background-color: #222; }
+  .direction span { font-size: 0.9rem; color: #aaa; }
   
-  .ticker-wrap { width: 100%; background-color: #222; border: 2px solid #444; height: 50px; display: flex; align-items: center; overflow: hidden; position: relative; }
+  .row { padding: 15px; border-bottom: 1px solid #333; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .row:last-child { border-bottom: none; }
+  .order { font-size: 1rem; color: #aaa; margin-bottom: 5px; }
+  .train-info { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px;}
+  
+  /* --- パタパタ風アニメーション --- */
+  @keyframes flipDown {
+      0% { transform: perspective(400px) rotateX(-90deg); opacity: 0; }
+      40% { transform: perspective(400px) rotateX(10deg); opacity: 1; }
+      70% { transform: perspective(400px) rotateX(-5deg); }
+      100% { transform: perspective(400px) rotateX(0deg); opacity: 1; }
+  }
+  
+  .flap-panel {
+      position: relative;
+      background-color: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 4px;
+      padding: 2px 8px;
+      box-shadow: inset 0 2px 4px rgba(255,255,255,0.1), 0 3px 5px rgba(0,0,0,0.8);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: top;
+      animation: flipDown 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+  
+  /* パタパタ特有の真ん中の黒い分割線 */
+  .flap-panel::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background-color: rgba(0,0,0,0.9);
+      z-index: 5;
+      box-shadow: 0 1px 0 rgba(255,255,255,0.1);
+  }
+  
+  /* アニメーションの遅延設定（左から右へパラパラめくれるように） */
+  .delay-1 { animation-delay: 0s; }
+  .delay-2 { animation-delay: 0.15s; }
+  .delay-3 { animation-delay: 0.3s; }
+
+  /* 要素ごとのフォント設定（flap-panelの中に入る文字） */
+  .time { font-size: 2.8rem; font-weight: bold; font-family: monospace; letter-spacing: -2px; line-height: 1; position: relative; z-index: 10; }
+  .destination { font-size: 1.8rem; font-weight: bold; text-align: center; width: 100%; line-height: 1.2; letter-spacing: 2px; position: relative; z-index: 10; padding: 4px 0;}
+  
+  .type-text { font-size: 1.2rem; font-weight: bold; padding: 2px 6px; border-radius: 2px; position: relative; z-index: 10;}
+  .type-local { background-color: #000; color: #fff; border: 1px solid #fff; }
+  .type-express { background-color: #ff7e00; color: #fff; border: 1px solid #ff7e00; }
+  .type-semi { background-color: #228b22; color: #fff; border: 1px solid #228b22; }
+  .type-commuter { background-color: #e65100; color: #fff; border: 1px solid #e65100; }
+  .type-ltd { background-color: #cc0066; color: #fff; border: 1px solid #cc0066; }
+  .type-route { background-color: #4CAF50; color: #fff; border: 1px solid #4CAF50; }
+
+  .ended { text-align:center; padding-top: 20px; font-size: 1.5rem; font-weight:bold; color:#ff9999; line-height: 1.5; }
+  
+  .ticker-wrap { width: 100%; background-color: #222; border: 2px solid #444; height: 50px; display: flex; align-items: center; overflow: hidden; position: relative; border-radius: 8px; flex-shrink: 0; }
   .ticker-title { background-color: #ff3333; color: white; padding: 0 15px; height: 100%; display: flex; align-items: center; font-weight: bold; font-size: 1.2rem; z-index: 10; position: absolute; left: 0; }
   .ticker-title.normal { background-color: #333; color: #aaa; }
   .ticker-move { display: inline-block; white-space: nowrap; padding-left: 100%; animation: ticker 20s linear infinite; font-size: 1.3rem; font-weight: bold; color: #ffcc00; }
   .ticker-move.normal { animation: none; padding-left: 150px; color: #aaa; font-weight: normal; }
   @keyframes ticker { 0% { transform: translate3d(0, 0, 0); } 100% { transform: translate3d(-100%, 0, 0); } }
   
-  #status { position: absolute; bottom: -20px; right: 15px; color: #555; font-size: 0.8rem; }
+  .footer-info { display: flex; justify-content: flex-end; align-items: center; gap: 15px; margin-top: 5px; font-size: 0.9rem; color: #777; }
+  #dia-type { background-color: #555; padding: 3px 10px; border-radius: 12px; font-weight: bold; color: #fff;}
   
-  /* 今日のダイヤ種別を表示するバッジ */
-  #dia-type { position: absolute; top: 10px; right: 15px; background-color: #555; padding: 3px 10px; border-radius: 12px; font-size: 0.9rem; font-weight: bold; }
+  @media (max-width: 1024px) { .board { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) {
+    .board { grid-template-columns: 1fr; }
+    .direction { font-size: 1.2rem; }
+    .time { font-size: 2.5rem; }
+    .destination { font-size: 1.6rem; }
+    .ticker-title { font-size: 1rem; padding: 0 10px; }
+    .ticker-move { font-size: 1.1rem; }
+    .ticker-move.normal { padding-left: 100px; }
+  }
 </style>
 </head>
 <body>
 
-<div id="dia-type">--ダイヤ</div>
-
 <div class="board">
   <div class="column" id="col-umeda">
     <div class="header umeda">宝塚本線 Takarazuka Line</div>
-    <div class="direction">大阪梅田方面<br><span style="font-size:1rem;">for Osaka-umeda</span></div>
+    <div class="direction">大阪梅田方面<br><span>for Osaka-umeda</span></div>
   </div>
   <div class="column" id="col-takarazuka">
     <div class="header takarazuka">宝塚本線 Takarazuka Line</div>
-    <div class="direction">宝塚方面<br><span style="font-size:1rem;">for Takarazuka</span></div>
+    <div class="direction">宝塚方面<br><span>for Takarazuka</span></div>
   </div>
   <div class="column" id="col-bus-ikeda">
     <div class="header bus">阪急バス Hankyu Bus</div>
-    <div class="direction">池田駅 方面<br><span style="font-size:1rem;">for Ikeda Sta.</span></div>
+    <div class="direction">池田駅 方面<br><span>for Ikeda Sta.</span></div>
   </div>
   <div class="column" id="col-bus-ishibashi">
     <div class="header bus">阪急バス Hankyu Bus</div>
-    <div class="direction">石橋・大阪空港 方面<br><span style="font-size:1rem;">for Ishibashi / Airport</span></div>
+    <div class="direction">石橋・大阪空港 方面<br><span>for Ishibashi / Airport</span></div>
   </div>
 </div>
 
@@ -106,9 +316,16 @@ HTML_CONTENT = """
   <div class="ticker-title normal" id="ticker-title">運行情報</div>
   <div class="ticker-move normal" id="ticker-text">平常運転</div>
 </div>
-<div id="status">更新待機中...</div>
+
+<div class="footer-info">
+    <div id="status">更新待機中...</div>
+    <div id="dia-type">--ダイヤ</div>
+</div>
 
 <script>
+// 状態監視用の変数（データが変わった時だけパタパタさせる）
+let previousState = "";
+
 async function fetchTransitData() {
     try {
         const response = await fetch('/api/transit');
@@ -117,39 +334,55 @@ async function fetchTransitData() {
         document.getElementById('dia-type').innerText = data.is_weekend ? "土休日ダイヤ" : "平日ダイヤ";
         document.getElementById('dia-type').style.backgroundColor = data.is_weekend ? "#d9534f" : "#5bc0de";
 
-        const renderRows = (colId, dataArray, destStr) => {
-            const column = document.getElementById(colId);
-            const existingRows = column.querySelectorAll('.row');
-            existingRows.forEach(r => r.remove());
+        // 更新判定用の文字列を作成
+        const currentState = JSON.stringify({u: data.umeda, t: data.takarazuka, bi: data.bus_ikeda, bs: data.bus_ishibashi});
+        
+        // データ（次発の時刻や行き先）が変わった時だけ画面を描画し直す＝パタパタ発動
+        if (currentState !== previousState) {
+            const renderRows = (colId, dataArray) => {
+                const column = document.getElementById(colId);
+                const existingRows = column.querySelectorAll('.row');
+                existingRows.forEach(r => r.remove());
 
-            if (!dataArray || dataArray.length === 0) {
-                const endDiv = document.createElement('div');
-                endDiv.className = 'row';
-                endDiv.innerHTML = '<div class="ended">本日の運行は<br>終了しました</div>';
-                column.appendChild(endDiv);
-                return;
-            }
+                if (!dataArray || dataArray.length === 0) {
+                    const endDiv = document.createElement('div');
+                    endDiv.className = 'row';
+                    endDiv.innerHTML = '<div class="ended">本日の運行は<br>終了しました</div>';
+                    column.appendChild(endDiv);
+                    return;
+                }
 
-            dataArray.forEach((timeStr, index) => {
-                const orderText = index === 0 ? "先発 1st" : "次発 2nd";
-                const row = document.createElement('div');
-                row.className = 'row';
-                row.innerHTML = `
-                    <div class="order">${orderText}</div>
-                    <div class="train-info">
-                        <div class="time">${timeStr}</div>
-                        <div class="type local">路 線</div>
-                    </div>
-                    <div class="destination">${destStr}</div>
-                `;
-                column.appendChild(row);
-            });
-        };
+                dataArray.forEach((info, index) => {
+                    const orderText = index === 0 ? "先発 1st" : "次発 2nd";
+                    
+                    let typeClass = "type-local";
+                    if (info.type.includes("急行")) typeClass = "type-express";
+                    else if (info.type.includes("準急")) typeClass = "type-semi";
+                    else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
+                    else if (info.type.includes("特急")) typeClass = "type-ltd";
+                    else if (info.type === "路線") typeClass = "type-route";
 
-        renderRows('col-umeda', data.umeda, '大阪梅田');
-        renderRows('col-takarazuka', data.takarazuka, '宝塚');
-        renderRows('col-bus-ikeda', data.bus_ikeda, '池田駅');
-        renderRows('col-bus-ishibashi', data.bus_ishibashi, '石橋・空港');
+                    const row = document.createElement('div');
+                    row.className = 'row';
+                    row.innerHTML = `
+                        <div class="order">${orderText}</div>
+                        <div class="train-info">
+                            <div class="flap-panel delay-1"><div class="time">${info.time}</div></div>
+                            <div class="flap-panel delay-2" style="padding: 4px;"><div class="type-text ${typeClass}">${info.type}</div></div>
+                        </div>
+                        <div class="flap-panel delay-3" style="width: 100%; box-sizing: border-box;"><div class="destination">${info.dest}</div></div>
+                    `;
+                    column.appendChild(row);
+                });
+            };
+
+            renderRows('col-umeda', data.umeda);
+            renderRows('col-takarazuka', data.takarazuka);
+            renderRows('col-bus-ikeda', data.bus_ikeda);
+            renderRows('col-bus-ishibashi', data.bus_ishibashi);
+            
+            previousState = currentState;
+        }
         
         const tickerTitle = document.getElementById('ticker-title');
         const tickerText = document.getElementById('ticker-text');
@@ -169,6 +402,7 @@ async function fetchTransitData() {
     }
 }
 
+// 起動時と10秒ごとの更新処理
 fetchTransitData();
 setInterval(fetchTransitData, 10000);
 </script>
@@ -180,30 +414,26 @@ setInterval(fetchTransitData, 10000);
 # 3. バックエンド処理
 # ==========================================
 def get_logical_date():
-    """現在の時刻から「運行ダイヤ上の日付」を返す（午前0時〜3時は前日扱い）"""
     now = datetime.now(JST)
     if now.hour < 4:
         return now - timedelta(days=1)
     return now
 
 def is_weekend_or_holiday(dt):
-    """指定した日付が土日または日本の祝日かどうかを判定"""
-    if dt.weekday() >= 5: # 5:土曜, 6:日曜
+    if dt.weekday() >= 5:
         return True
     if jpholiday.is_holiday(dt.date()):
         return True
     return False
 
 def get_today_timetable(timetable_dict):
-    """今日のダイヤ種別に応じた時刻表リストを取得"""
     logical_date = get_logical_date()
     if is_weekend_or_holiday(logical_date):
         return timetable_dict["weekend"]
     else:
         return timetable_dict["weekday"]
 
-def get_next_two_departures(timetable_list):
-    """現在時刻と比較して、直近の2本の出発時刻を取得する"""
+def get_next_two_departures(timetable_list, default_dest, default_kind):
     now = datetime.now(JST)
     now_minutes = now.hour * 60 + now.minute
     
@@ -211,8 +441,14 @@ def get_next_two_departures(timetable_list):
         now_minutes += 24 * 60
 
     future_times = []
-    for t in timetable_list:
-        h_str, m_str = t.split(":")
+    for t_data in timetable_list:
+        parts = t_data.split(":")
+        h_str = parts[0]
+        m_str = parts[1]
+        
+        dest = parts[2] if len(parts) >= 3 and parts[2] != "" else default_dest
+        kind = parts[3] if len(parts) >= 4 and parts[3] != "" else default_kind
+            
         h, m = int(h_str), int(m_str)
         t_minutes = h * 60 + m
         
@@ -220,7 +456,7 @@ def get_next_two_departures(timetable_list):
             t_minutes += 24 * 60
             
         if t_minutes > now_minutes:
-            future_times.append(t)
+            future_times.append({"time": f"{h_str}:{m_str}", "dest": dest, "type": kind})
             
     return future_times[:2]
 
@@ -243,10 +479,10 @@ def read_transit_info():
     is_weekend = is_weekend_or_holiday(logical_date)
     
     return {
-        "umeda": get_next_two_departures(get_today_timetable(TIMETABLE["umeda"])),
-        "takarazuka": get_next_two_departures(get_today_timetable(TIMETABLE["takarazuka"])),
-        "bus_ikeda": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ikeda"])),
-        "bus_ishibashi": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ishibashi"])),
+        "umeda": get_next_two_departures(get_today_timetable(TIMETABLE["umeda"]), "大阪梅田", "普通"),
+        "takarazuka": get_next_two_departures(get_today_timetable(TIMETABLE["takarazuka"]), "宝塚", "普通"),
+        "bus_ikeda": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ikeda"]), "阪急池田駅", "路線"),
+        "bus_ishibashi": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ishibashi"]), "阪急石橋北口", "路線"),
         "is_weekend": is_weekend,
         "status_info": get_railway_status(),
         "updated_at": datetime.now(JST).strftime('%H:%M:%S')
