@@ -188,7 +188,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS パタパタアニメーション搭載版）
+# 2. フロントエンド（HTML/CSS/JS チラ見えパタパタ完全版）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
@@ -215,14 +215,7 @@ HTML_CONTENT = """
   .order { font-size: 1rem; color: #aaa; margin-bottom: 5px; }
   .train-info { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px;}
   
-  /* --- パタパタ風アニメーション --- */
-  @keyframes flipDown {
-      0% { transform: perspective(400px) rotateX(-90deg); opacity: 0; }
-      40% { transform: perspective(400px) rotateX(10deg); opacity: 1; }
-      70% { transform: perspective(400px) rotateX(-5deg); }
-      100% { transform: perspective(400px) rotateX(0deg); opacity: 1; }
-  }
-  
+  /* --- パタパタ風アニメーションのベースパネル --- */
   .flap-panel {
       position: relative;
       background-color: #1a1a1a;
@@ -233,8 +226,7 @@ HTML_CONTENT = """
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transform-origin: top;
-      animation: flipDown 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+      overflow: hidden;
   }
   
   /* パタパタ特有の真ん中の黒い分割線 */
@@ -245,17 +237,33 @@ HTML_CONTENT = """
       left: 0;
       right: 0;
       height: 2px;
-      background-color: rgba(0,0,0,0.9);
-      z-index: 5;
+      background-color: #000;
+      z-index: 15;
       box-shadow: 0 1px 0 rgba(255,255,255,0.1);
   }
   
-  /* アニメーションの遅延設定（左から右へパラパラめくれるように） */
-  .delay-1 { animation-delay: 0s; }
-  .delay-2 { animation-delay: 0.15s; }
-  .delay-3 { animation-delay: 0.3s; }
+  /* 高速パタパタ中の回転アニメーション */
+  @keyframes flapFast {
+      0% { transform: perspective(400px) rotateX(0deg); }
+      50% { transform: perspective(400px) rotateX(-90deg); }
+      100% { transform: perspective(400px) rotateX(0deg); }
+  }
+  .flapping-anim > div {
+      animation: flapFast 0.15s infinite linear;
+      transform-origin: center;
+  }
 
-  /* 要素ごとのフォント設定（flap-panelの中に入る文字） */
+  /* 最後の1枚がパタンと落ちるアニメーション */
+  @keyframes flipDownFinal {
+      0% { transform: perspective(400px) rotateX(-90deg); opacity: 0; }
+      100% { transform: perspective(400px) rotateX(0deg); opacity: 1; }
+  }
+  .flap-finish > div {
+      transform-origin: top;
+      animation: flipDownFinal 0.4s ease-out forwards;
+  }
+
+  /* --- フォント・カラー設定 --- */
   .time { font-size: 2.8rem; font-weight: bold; font-family: monospace; letter-spacing: -2px; line-height: 1; position: relative; z-index: 10; }
   .destination { font-size: 1.8rem; font-weight: bold; text-align: center; width: 100%; line-height: 1.2; letter-spacing: 2px; position: relative; z-index: 10; padding: 4px 0;}
   
@@ -323,7 +331,70 @@ HTML_CONTENT = """
 </div>
 
 <script>
-// 状態監視用の変数（データが変わった時だけパタパタさせる）
+// パタパタ用のダミーデータ（チラ見えする用）
+const flapDestinations = [
+    "大阪梅田", "宝塚", "豊中", "池田", "石橋阪大前", 
+    "雲雀丘花屋敷", "川西能勢口", "日生中央", "箕面", "牧落", 
+    "桜井", "蛍池", "清荒神", "売布神社", "中山観音", "山本", 
+    "回送", "貸切", "臨時", 
+    "ダイハツ本社前", "大阪国際空港", "井口堂", "阪急池田駅", "阪急石橋北口"
+];
+const flapTypes = [
+    {text: "普通", cls: "type-local"}, {text: "準急", cls: "type-semi"},
+    {text: "急行", cls: "type-express"}, {text: "通勤急行", cls: "type-express"},
+    {text: "通勤特急", cls: "type-commuter"}, {text: "特急", cls: "type-ltd"},
+    {text: "直通特急", cls: "type-ltd"}, {text: "路線", cls: "type-route"},
+    {text: "回送", cls: "type-local"}
+];
+
+// パタパタ処理関数
+function triggerFlap(element, mode, finalData, delayMs) {
+    // 最初の状態をセット（空にしておく）
+    element.innerHTML = '<div>&nbsp;</div>';
+    
+    setTimeout(() => {
+        let count = 0;
+        const interval = 120; // 120msごとに文字が切り替わる
+        const duration = 5000; // 約5秒間パタパタする
+        const maxCount = Math.floor(duration / interval);
+        
+        let currentIndex = Math.floor(Math.random() * 20); 
+        element.classList.add('flapping-anim');
+        
+        const timer = setInterval(() => {
+            count++;
+            if (count >= maxCount) {
+                // パタパタ終了、目的の文字で止める
+                clearInterval(timer);
+                element.classList.remove('flapping-anim');
+                element.classList.add('flap-finish');
+                
+                if (mode === 'time') element.innerHTML = `<div class="time">${finalData}</div>`;
+                else if (mode === 'type') element.innerHTML = `<div class="type-text ${finalData.cls}">${finalData.text}</div>`;
+                else if (mode === 'dest') element.innerHTML = `<div class="destination">${finalData}</div>`;
+                
+                setTimeout(() => element.classList.remove('flap-finish'), 500);
+            } else {
+                // 高速切り替え中のチラ見え描画
+                if (mode === 'time') {
+                    const rh = String(Math.floor(Math.random() * 24)).padStart(2, '0');
+                    const rm = String(Math.floor(Math.random() * 60)).padStart(2, '0');
+                    element.innerHTML = `<div class="time">${rh}:${rm}</div>`;
+                } else if (mode === 'type') {
+                    currentIndex = (currentIndex + 1) % flapTypes.length;
+                    const d = flapTypes[currentIndex];
+                    element.innerHTML = `<div class="type-text ${d.cls}">${d.text}</div>`;
+                } else if (mode === 'dest') {
+                    currentIndex = (currentIndex + 1) % flapDestinations.length;
+                    const d = flapDestinations[currentIndex];
+                    element.innerHTML = `<div class="destination">${d}</div>`;
+                }
+            }
+        }, interval);
+    }, delayMs);
+}
+
+// 状態監視変数
 let previousState = "";
 
 async function fetchTransitData() {
@@ -334,10 +405,9 @@ async function fetchTransitData() {
         document.getElementById('dia-type').innerText = data.is_weekend ? "土休日ダイヤ" : "平日ダイヤ";
         document.getElementById('dia-type').style.backgroundColor = data.is_weekend ? "#d9534f" : "#5bc0de";
 
-        // 更新判定用の文字列を作成
         const currentState = JSON.stringify({u: data.umeda, t: data.takarazuka, bi: data.bus_ikeda, bs: data.bus_ishibashi});
         
-        // データ（次発の時刻や行き先）が変わった時だけ画面を描画し直す＝パタパタ発動
+        // データ（次発の時刻や行き先）が変わった時だけ全体を描画し直し、パタパタを発動する
         if (currentState !== previousState) {
             const renderRows = (colId, dataArray) => {
                 const column = document.getElementById(colId);
@@ -364,15 +434,27 @@ async function fetchTransitData() {
 
                     const row = document.createElement('div');
                     row.className = 'row';
+                    
+                    // ベースのパネルを配置
                     row.innerHTML = `
                         <div class="order">${orderText}</div>
                         <div class="train-info">
-                            <div class="flap-panel delay-1"><div class="time">${info.time}</div></div>
-                            <div class="flap-panel delay-2" style="padding: 4px;"><div class="type-text ${typeClass}">${info.type}</div></div>
+                            <div class="flap-panel time-panel" style="min-width: 90px; min-height: 45px;"></div>
+                            <div class="flap-panel type-panel" style="padding: 4px; min-width: 60px; min-height: 30px;"></div>
                         </div>
-                        <div class="flap-panel delay-3" style="width: 100%; box-sizing: border-box;"><div class="destination">${info.dest}</div></div>
+                        <div class="flap-panel dest-panel" style="width: 100%; box-sizing: border-box; min-height: 40px;"></div>
                     `;
                     column.appendChild(row);
+
+                    const timePanel = row.querySelector('.time-panel');
+                    const typePanel = row.querySelector('.type-panel');
+                    const destPanel = row.querySelector('.dest-panel');
+                    
+                    // 「時間」→「種別」→「行き先」の順に少しずつ遅れてパタパタをスタート
+                    const baseDelay = index * 300; 
+                    triggerFlap(timePanel, 'time', info.time, baseDelay);
+                    triggerFlap(typePanel, 'type', {text: info.type, cls: typeClass}, baseDelay + 400);
+                    triggerFlap(destPanel, 'dest', info.dest, baseDelay + 800);
                 });
             };
 
@@ -402,7 +484,6 @@ async function fetchTransitData() {
     }
 }
 
-// 起動時と10秒ごとの更新処理
 fetchTransitData();
 setInterval(fetchTransitData, 10000);
 </script>
