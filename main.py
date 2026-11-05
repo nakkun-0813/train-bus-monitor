@@ -287,7 +287,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS 完全版）
+# 2. フロントエンド（HTML/CSS/JS 終電・終バス・営業終了対応版）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
@@ -317,7 +317,25 @@ HTML_CONTENT = """
 
   .row { padding: 15px; border-bottom: 1px solid #333; flex: 1; display: flex; flex-direction: column; justify-content: center; }
   .row:last-child { border-bottom: none; }
-  .order { font-size: 1rem; color: #aaa; margin-bottom: 5px; }
+  .order-wrap { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+  .order { font-size: 1rem; color: #aaa; }
+  
+  /* 終電・終バスタグ */
+  .last-badge {
+      background-color: #d90000;
+      color: #fff;
+      font-size: 0.85rem;
+      font-weight: bold;
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid #ff4d4d;
+      animation: blinkRed 1.5s infinite;
+  }
+  @keyframes blinkRed {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+  }
+
   .train-info { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   
   /* 時刻ブロック（時2桁 : 分2桁） */
@@ -404,8 +422,9 @@ HTML_CONTENT = """
   .type-commuter { background-color: #e65100; color: #fff; border: 1px solid #e65100; }
   .type-ltd { background-color: #cc0066; color: #fff; border: 1px solid #cc0066; }
   .type-route { background-color: #4CAF50; color: #fff; border: 1px solid #4CAF50; }
+  .type-closed { background-color: #333; color: #777; border: 1px solid #444; }
 
-  .ended { text-align:center; padding-top: 20px; font-size: 1.5rem; font-weight:bold; color:#ff9999; line-height: 1.5; }
+  .ended-text { color: #888; letter-spacing: 4px; font-size: 1.5rem; font-weight: bold; }
   
   .ticker-wrap { width: 100%; background-color: #222; border: 2px solid #444; height: 50px; display: flex; align-items: center; overflow: hidden; position: relative; border-radius: 8px; flex-shrink: 0; }
   .ticker-title { background-color: #ff3333; color: white; padding: 0 15px; height: 100%; display: flex; align-items: center; font-weight: bold; font-size: 1.2rem; z-index: 10; position: absolute; left: 0; }
@@ -483,7 +502,7 @@ const flapDestinations = [
     "大阪梅田", "宝塚", "豊中", "池田", "石橋阪大前", 
     "雲雀丘花屋敷", "川西能勢口", "日生中央", "箕面", "牧落", 
     "桜井", "蛍池", "清荒神", "売布神社", "中山観音", "山本", 
-    "回送", "貸切", "臨時", 
+    "回送", "貸切", "臨時", "営業終了",
     "ダイハツ本社前", "大阪国際空港", "井口堂", "阪急池田駅", "阪急石橋北口"
 ];
 const flapTypes = [
@@ -491,7 +510,7 @@ const flapTypes = [
     {text: "急行", cls: "type-express"}, {text: "通勤急行", cls: "type-express"},
     {text: "通勤特急", cls: "type-commuter"}, {text: "特急", cls: "type-ltd"},
     {text: "直通特急", cls: "type-ltd"}, {text: "路線", cls: "type-route"},
-    {text: "回送", cls: "type-local"}
+    {text: "回送", cls: "type-local"}, {text: "終了", cls: "type-closed"}
 ];
 
 function triggerFlap(element, mode, finalData, delayMs) {
@@ -516,7 +535,8 @@ function triggerFlap(element, mode, finalData, delayMs) {
                 } else if (mode === 'type') {
                     element.innerHTML = `<div class="flap-content type-text ${finalData.cls}">${finalData.text}</div>`;
                 } else if (mode === 'dest') {
-                    element.innerHTML = `<div class="flap-content destination">${finalData}</div>`;
+                    const extraCls = finalData === "営業終了" ? "ended-text" : "";
+                    element.innerHTML = `<div class="flap-content destination ${extraCls}">${finalData}</div>`;
                 }
                 setTimeout(() => element.classList.remove('flap-finish'), 300);
             } else {
@@ -554,7 +574,10 @@ function buildColumnSkeleton(colId) {
         row.className = 'row';
         row.id = `${colId}-row-${i}`;
         row.innerHTML = `
-            <div class="order">${orderText}</div>
+            <div class="order-wrap">
+                <div class="order">${orderText}</div>
+                <div class="badge-slot"></div>
+            </div>
             <div class="train-info">
                 <div class="time-group">
                     <div class="flap-panel digit-panel" data-slot="h1"><div class="flap-content">-</div></div>
@@ -581,27 +604,22 @@ async function fetchTransitData() {
 
         const updateColumn = (colId, dataArray, key) => {
             const column = document.getElementById(colId);
-            
-            if (!dataArray || dataArray.length === 0) {
-                column.querySelectorAll('.row').forEach(r => r.remove());
-                const endDiv = document.createElement('div');
-                endDiv.className = 'row';
-                endDiv.innerHTML = '<div class="ended">本日の運行は<br>終了しました</div>';
-                column.appendChild(endDiv);
-                isColumnBuilt[key] = false;
-                return;
-            }
 
             if (!isColumnBuilt[key]) {
                 buildColumnSkeleton(colId);
                 isColumnBuilt[key] = true;
             }
 
-            const firstChanged = JSON.stringify(dataArray[0]) !== JSON.stringify(prevRowData[key][0]);
+            // 常に2スロット分（先発・次発）の表示データを用意
+            // データが足りない場合は「営業終了」のダミーオブジェクトを充当
+            const displayRows = [
+                dataArray[0] || { time: "--:--", dest: "営業終了", type: "--", is_closed: true, is_last: false },
+                dataArray[1] || { time: "--:--", dest: "営業終了", type: "--", is_closed: true, is_last: false }
+            ];
 
-            dataArray.forEach((info, index) => {
-                if (index >= 2) return;
-                
+            const firstChanged = JSON.stringify(displayRows[0]) !== JSON.stringify(prevRowData[key][0]);
+
+            displayRows.forEach((info, index) => {
                 const curStr = JSON.stringify(info);
                 const prevStr = JSON.stringify(prevRowData[key][index]);
 
@@ -609,17 +627,7 @@ async function fetchTransitData() {
                     const rowElem = document.getElementById(`${colId}-row-${index}`);
                     if (!rowElem) return;
 
-                    const [hh, mm] = info.time.split(":");
-                    const h1 = hh[0], h2 = hh[1];
-                    const m1 = mm[0], m2 = mm[1];
-                    
-                    let typeClass = "type-local";
-                    if (info.type.includes("急行")) typeClass = "type-express";
-                    else if (info.type.includes("準急")) typeClass = "type-semi";
-                    else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
-                    else if (info.type.includes("特急") || info.type.includes("直通特急")) typeClass = "type-ltd";
-                    else if (info.type === "路線") typeClass = "type-route";
-
+                    const badgeSlot = rowElem.querySelector('.badge-slot');
                     const slotH1 = rowElem.querySelector('[data-slot="h1"]');
                     const slotH2 = rowElem.querySelector('[data-slot="h2"]');
                     const slotM1 = rowElem.querySelector('[data-slot="m1"]');
@@ -629,12 +637,42 @@ async function fetchTransitData() {
 
                     const rowBaseDelay = (index === 1 && firstChanged) ? 3200 : 0;
 
-                    triggerFlap(slotH1, 'digit', h1, rowBaseDelay);
-                    triggerFlap(slotH2, 'digit', h2, rowBaseDelay + 100);
-                    triggerFlap(slotM1, 'digit', m1, rowBaseDelay + 200);
-                    triggerFlap(slotM2, 'digit', m2, rowBaseDelay + 300);
-                    triggerFlap(slotType, 'type', {text: info.type, cls: typeClass}, rowBaseDelay + 450);
-                    triggerFlap(slotDest, 'dest', info.dest, rowBaseDelay + 600);
+                    // 営業終了の場合のパタパタ
+                    if (info.is_closed) {
+                        badgeSlot.innerHTML = "";
+                        triggerFlap(slotH1, 'digit', '-', rowBaseDelay);
+                        triggerFlap(slotH2, 'digit', '-', rowBaseDelay + 100);
+                        triggerFlap(slotM1, 'digit', '-', rowBaseDelay + 200);
+                        triggerFlap(slotM2, 'digit', '-', rowBaseDelay + 300);
+                        triggerFlap(slotType, 'type', { text: "終了", cls: "type-closed" }, rowBaseDelay + 450);
+                        triggerFlap(slotDest, 'dest', "営業終了", rowBaseDelay + 600);
+                    } else {
+                        // 終電/終バスタグの付与
+                        if (info.is_last) {
+                            const badgeText = key.startsWith('bus') ? "終バス" : "終電";
+                            badgeSlot.innerHTML = `<span class="last-badge">${badgeText}</span>`;
+                        } else {
+                            badgeSlot.innerHTML = "";
+                        }
+
+                        const [hh, mm] = info.time.split(":");
+                        const h1 = hh[0], h2 = hh[1];
+                        const m1 = mm[0], m2 = mm[1];
+                        
+                        let typeClass = "type-local";
+                        if (info.type.includes("急行")) typeClass = "type-express";
+                        else if (info.type.includes("準急")) typeClass = "type-semi";
+                        else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
+                        else if (info.type.includes("特急") || info.type.includes("直通特急")) typeClass = "type-ltd";
+                        else if (info.type === "路線") typeClass = "type-route";
+
+                        triggerFlap(slotH1, 'digit', h1, rowBaseDelay);
+                        triggerFlap(slotH2, 'digit', h2, rowBaseDelay + 100);
+                        triggerFlap(slotM1, 'digit', m1, rowBaseDelay + 200);
+                        triggerFlap(slotM2, 'digit', m2, rowBaseDelay + 300);
+                        triggerFlap(slotType, 'type', { text: info.type, cls: typeClass }, rowBaseDelay + 450);
+                        triggerFlap(slotDest, 'dest', info.dest, rowBaseDelay + 600);
+                    }
 
                     prevRowData[key][index] = info;
                 }
@@ -672,7 +710,7 @@ setInterval(fetchTransitData, 10000);
 """
 
 # ==========================================
-# 3. バックエンド処理（移動時間オフセット対応）
+# 3. バックエンド処理（終電・終バス判定追加）
 # ==========================================
 def get_logical_date():
     now = datetime.now(JST)
@@ -701,8 +739,10 @@ def get_next_two_departures(timetable_list, default_dest, default_kind, offset_m
     if now.hour < 4:
         target_minutes += 24 * 60
 
+    total_count = len(timetable_list)
     future_times = []
-    for t_data in timetable_list:
+    
+    for idx, t_data in enumerate(timetable_list):
         parts = t_data.split(":")
         h_str = parts[0]
         m_str = parts[1]
@@ -717,7 +757,15 @@ def get_next_two_departures(timetable_list, default_dest, default_kind, offset_m
             t_minutes += 24 * 60
             
         if t_minutes > target_minutes:
-            future_times.append({"time": f"{h_str}:{m_str}", "dest": dest, "type": kind})
+            # その日の最後の便かどうかをフラグ付け
+            is_last = (idx == total_count - 1)
+            future_times.append({
+                "time": f"{h_str}:{m_str}",
+                "dest": dest,
+                "type": kind,
+                "is_last": is_last,
+                "is_closed": False
+            })
             
     return future_times[:2]
 
