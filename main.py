@@ -188,7 +188,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS チラ見えパタパタ完全版）
+# 2. フロントエンド（HTML/CSS/JS チラ見えパタパタ・個別更新対応版）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
@@ -331,7 +331,6 @@ HTML_CONTENT = """
 </div>
 
 <script>
-// パタパタ用のダミーデータ（チラ見えする用）
 const flapDestinations = [
     "大阪梅田", "宝塚", "豊中", "池田", "石橋阪大前", 
     "雲雀丘花屋敷", "川西能勢口", "日生中央", "箕面", "牧落", 
@@ -347,15 +346,13 @@ const flapTypes = [
     {text: "回送", cls: "type-local"}
 ];
 
-// パタパタ処理関数
 function triggerFlap(element, mode, finalData, delayMs) {
-    // 最初の状態をセット（空にしておく）
     element.innerHTML = '<div>&nbsp;</div>';
     
     setTimeout(() => {
         let count = 0;
-        const interval = 120; // 120msごとに文字が切り替わる
-        const duration = 5000; // 約5秒間パタパタする
+        const interval = 120; 
+        const duration = 5000; 
         const maxCount = Math.floor(duration / interval);
         
         let currentIndex = Math.floor(Math.random() * 20); 
@@ -364,7 +361,6 @@ function triggerFlap(element, mode, finalData, delayMs) {
         const timer = setInterval(() => {
             count++;
             if (count >= maxCount) {
-                // パタパタ終了、目的の文字で止める
                 clearInterval(timer);
                 element.classList.remove('flapping-anim');
                 element.classList.add('flap-finish');
@@ -375,7 +371,6 @@ function triggerFlap(element, mode, finalData, delayMs) {
                 
                 setTimeout(() => element.classList.remove('flap-finish'), 500);
             } else {
-                // 高速切り替え中のチラ見え描画
                 if (mode === 'time') {
                     const rh = String(Math.floor(Math.random() * 24)).padStart(2, '0');
                     const rm = String(Math.floor(Math.random() * 60)).padStart(2, '0');
@@ -394,8 +389,13 @@ function triggerFlap(element, mode, finalData, delayMs) {
     }, delayMs);
 }
 
-// 状態監視変数
-let previousState = "";
+// 4列それぞれの直前の状態を個別に記憶するオブジェクト（個別パタパタ用）
+let prevStates = {
+    umeda: null,
+    takarazuka: null,
+    bus_ikeda: null,
+    bus_ishibashi: null
+};
 
 async function fetchTransitData() {
     try {
@@ -405,11 +405,12 @@ async function fetchTransitData() {
         document.getElementById('dia-type').innerText = data.is_weekend ? "土休日ダイヤ" : "平日ダイヤ";
         document.getElementById('dia-type').style.backgroundColor = data.is_weekend ? "#d9534f" : "#5bc0de";
 
-        const currentState = JSON.stringify({u: data.umeda, t: data.takarazuka, bi: data.bus_ikeda, bs: data.bus_ishibashi});
-        
-        // データ（次発の時刻や行き先）が変わった時だけ全体を描画し直し、パタパタを発動する
-        if (currentState !== previousState) {
-            const renderRows = (colId, dataArray) => {
+        // 列ごとに更新・描画・パタパタ処理を行う共通関数
+        const updateColumnIfChanged = (colId, dataArray, key) => {
+            const currentStr = JSON.stringify(dataArray);
+            
+            // 以前の状態から変化があった列だけを描画し直す（＝パタパタを発動）
+            if (currentStr !== prevStates[key]) {
                 const column = document.getElementById(colId);
                 const existingRows = column.querySelectorAll('.row');
                 existingRows.forEach(r => r.remove());
@@ -419,52 +420,50 @@ async function fetchTransitData() {
                     endDiv.className = 'row';
                     endDiv.innerHTML = '<div class="ended">本日の運行は<br>終了しました</div>';
                     column.appendChild(endDiv);
-                    return;
+                } else {
+                    dataArray.forEach((info, index) => {
+                        const orderText = index === 0 ? "先発 1st" : "次発 2nd";
+                        
+                        let typeClass = "type-local";
+                        if (info.type.includes("急行")) typeClass = "type-express";
+                        else if (info.type.includes("準急")) typeClass = "type-semi";
+                        else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
+                        else if (info.type.includes("特急")) typeClass = "type-ltd";
+                        else if (info.type === "路線") typeClass = "type-route";
+
+                        const row = document.createElement('div');
+                        row.className = 'row';
+                        
+                        row.innerHTML = `
+                            <div class="order">${orderText}</div>
+                            <div class="train-info">
+                                <div class="flap-panel time-panel" style="min-width: 90px; min-height: 45px;"></div>
+                                <div class="flap-panel type-panel" style="padding: 4px; min-width: 60px; min-height: 30px;"></div>
+                            </div>
+                            <div class="flap-panel dest-panel" style="width: 100%; box-sizing: border-box; min-height: 40px;"></div>
+                        `;
+                        column.appendChild(row);
+
+                        const timePanel = row.querySelector('.time-panel');
+                        const typePanel = row.querySelector('.type-panel');
+                        const destPanel = row.querySelector('.dest-panel');
+                        
+                        const baseDelay = index * 300; 
+                        triggerFlap(timePanel, 'time', info.time, baseDelay);
+                        triggerFlap(typePanel, 'type', {text: info.type, cls: typeClass}, baseDelay + 400);
+                        triggerFlap(destPanel, 'dest', info.dest, baseDelay + 800);
+                    });
                 }
+                // 状態を更新
+                prevStates[key] = currentStr;
+            }
+        };
 
-                dataArray.forEach((info, index) => {
-                    const orderText = index === 0 ? "先発 1st" : "次発 2nd";
-                    
-                    let typeClass = "type-local";
-                    if (info.type.includes("急行")) typeClass = "type-express";
-                    else if (info.type.includes("準急")) typeClass = "type-semi";
-                    else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
-                    else if (info.type.includes("特急")) typeClass = "type-ltd";
-                    else if (info.type === "路線") typeClass = "type-route";
-
-                    const row = document.createElement('div');
-                    row.className = 'row';
-                    
-                    // ベースのパネルを配置
-                    row.innerHTML = `
-                        <div class="order">${orderText}</div>
-                        <div class="train-info">
-                            <div class="flap-panel time-panel" style="min-width: 90px; min-height: 45px;"></div>
-                            <div class="flap-panel type-panel" style="padding: 4px; min-width: 60px; min-height: 30px;"></div>
-                        </div>
-                        <div class="flap-panel dest-panel" style="width: 100%; box-sizing: border-box; min-height: 40px;"></div>
-                    `;
-                    column.appendChild(row);
-
-                    const timePanel = row.querySelector('.time-panel');
-                    const typePanel = row.querySelector('.type-panel');
-                    const destPanel = row.querySelector('.dest-panel');
-                    
-                    // 「時間」→「種別」→「行き先」の順に少しずつ遅れてパタパタをスタート
-                    const baseDelay = index * 300; 
-                    triggerFlap(timePanel, 'time', info.time, baseDelay);
-                    triggerFlap(typePanel, 'type', {text: info.type, cls: typeClass}, baseDelay + 400);
-                    triggerFlap(destPanel, 'dest', info.dest, baseDelay + 800);
-                });
-            };
-
-            renderRows('col-umeda', data.umeda);
-            renderRows('col-takarazuka', data.takarazuka);
-            renderRows('col-bus-ikeda', data.bus_ikeda);
-            renderRows('col-bus-ishibashi', data.bus_ishibashi);
-            
-            previousState = currentState;
-        }
+        // 各列ごとに判定して処理を実行
+        updateColumnIfChanged('col-umeda', data.umeda, 'umeda');
+        updateColumnIfChanged('col-takarazuka', data.takarazuka, 'takarazuka');
+        updateColumnIfChanged('col-bus-ikeda', data.bus_ikeda, 'bus_ikeda');
+        updateColumnIfChanged('col-bus-ishibashi', data.bus_ishibashi, 'bus_ishibashi');
         
         const tickerTitle = document.getElementById('ticker-title');
         const tickerText = document.getElementById('ticker-text');
