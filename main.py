@@ -188,7 +188,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS チラ見えパタパタ・個別更新対応版）
+# 2. フロントエンド（HTML/CSS/JS 先発→次発の順次パタパタ対応版）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
@@ -242,14 +242,14 @@ HTML_CONTENT = """
       box-shadow: 0 1px 0 rgba(255,255,255,0.1);
   }
   
-  /* 高速パタパタ中の回転アニメーション */
+  /* 高速パタパタ中の回転アニメーション（約3秒用に微調整） */
   @keyframes flapFast {
       0% { transform: perspective(400px) rotateX(0deg); }
       50% { transform: perspective(400px) rotateX(-90deg); }
       100% { transform: perspective(400px) rotateX(0deg); }
   }
   .flapping-anim > div {
-      animation: flapFast 0.15s infinite linear;
+      animation: flapFast 0.12s infinite linear;
       transform-origin: center;
   }
 
@@ -260,7 +260,7 @@ HTML_CONTENT = """
   }
   .flap-finish > div {
       transform-origin: top;
-      animation: flipDownFinal 0.4s ease-out forwards;
+      animation: flipDownFinal 0.3s ease-out forwards;
   }
 
   /* --- フォント・カラー設定 --- */
@@ -351,8 +351,8 @@ function triggerFlap(element, mode, finalData, delayMs) {
     
     setTimeout(() => {
         let count = 0;
-        const interval = 120; 
-        const duration = 5000; 
+        const interval = 100; 
+        const duration = 3000; // 3秒間に短縮
         const maxCount = Math.floor(duration / interval);
         
         let currentIndex = Math.floor(Math.random() * 20); 
@@ -369,7 +369,7 @@ function triggerFlap(element, mode, finalData, delayMs) {
                 else if (mode === 'type') element.innerHTML = `<div class="type-text ${finalData.cls}">${finalData.text}</div>`;
                 else if (mode === 'dest') element.innerHTML = `<div class="destination">${finalData}</div>`;
                 
-                setTimeout(() => element.classList.remove('flap-finish'), 500);
+                setTimeout(() => element.classList.remove('flap-finish'), 400);
             } else {
                 if (mode === 'time') {
                     const rh = String(Math.floor(Math.random() * 24)).padStart(2, '0');
@@ -389,7 +389,6 @@ function triggerFlap(element, mode, finalData, delayMs) {
     }, delayMs);
 }
 
-// 4列それぞれの直前の状態を個別に記憶するオブジェクト（個別パタパタ用）
 let prevStates = {
     umeda: null,
     takarazuka: null,
@@ -405,11 +404,9 @@ async function fetchTransitData() {
         document.getElementById('dia-type').innerText = data.is_weekend ? "土休日ダイヤ" : "平日ダイヤ";
         document.getElementById('dia-type').style.backgroundColor = data.is_weekend ? "#d9534f" : "#5bc0de";
 
-        // 列ごとに更新・描画・パタパタ処理を行う共通関数
         const updateColumnIfChanged = (colId, dataArray, key) => {
             const currentStr = JSON.stringify(dataArray);
             
-            // 以前の状態から変化があった列だけを描画し直す（＝パタパタを発動）
             if (currentStr !== prevStates[key]) {
                 const column = document.getElementById(colId);
                 const existingRows = column.querySelectorAll('.row');
@@ -448,18 +445,19 @@ async function fetchTransitData() {
                         const typePanel = row.querySelector('.type-panel');
                         const destPanel = row.querySelector('.dest-panel');
                         
-                        const baseDelay = index * 300; 
-                        triggerFlap(timePanel, 'time', info.time, baseDelay);
-                        triggerFlap(typePanel, 'type', {text: info.type, cls: typeClass}, baseDelay + 400);
-                        triggerFlap(destPanel, 'dest', info.dest, baseDelay + 800);
+                        // 【先発(index=0)が動いた後、少し遅れて次発(index=1)がパタパタするタイムラグ】
+                        // 先発は 0msスタート、次発は 1200ms(1.2秒)遅れてパタパタ開始
+                        const rowDelay = index * 1200; 
+
+                        triggerFlap(timePanel, 'time', info.time, rowDelay);
+                        triggerFlap(typePanel, 'type', {text: info.type, cls: typeClass}, rowDelay + 300);
+                        triggerFlap(destPanel, 'dest', info.dest, rowDelay + 600);
                     });
                 }
-                // 状態を更新
                 prevStates[key] = currentStr;
             }
         };
 
-        // 各列ごとに判定して処理を実行
         updateColumnIfChanged('col-umeda', data.umeda, 'umeda');
         updateColumnIfChanged('col-takarazuka', data.takarazuka, 'takarazuka');
         updateColumnIfChanged('col-bus-ikeda', data.bus_ikeda, 'bus_ikeda');
