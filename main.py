@@ -188,7 +188,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS 先発終了後に次発が動く仕様）
+# 2. フロントエンド（時分個別マス＆非クリア更新対応）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
@@ -213,7 +213,11 @@ HTML_CONTENT = """
   .row { padding: 15px; border-bottom: 1px solid #333; flex: 1; display: flex; flex-direction: column; justify-content: center; }
   .row:last-child { border-bottom: none; }
   .order { font-size: 1rem; color: #aaa; margin-bottom: 5px; }
-  .train-info { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px;}
+  .train-info { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  
+  /* 時刻ブロック（時2桁 : 分2桁） */
+  .time-group { display: flex; align-items: center; gap: 2px; }
+  .colon { font-size: 2.2rem; font-weight: bold; margin: 0 2px; color: #888; line-height: 1; }
   
   /* --- パタパタ風アニメーションのベースパネル --- */
   .flap-panel {
@@ -221,12 +225,33 @@ HTML_CONTENT = """
       background-color: #1a1a1a;
       border: 1px solid #333;
       border-radius: 4px;
-      padding: 2px 8px;
       box-shadow: inset 0 2px 4px rgba(255,255,255,0.1), 0 3px 5px rgba(0,0,0,0.8);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
+      box-sizing: border-box;
+  }
+  
+  /* 数字フラップ専用マス */
+  .digit-panel {
+      width: 28px;
+      height: 48px;
+      font-size: 2.6rem;
+      font-weight: bold;
+      font-family: monospace;
+      color: #fff;
+  }
+  
+  /* 種別・行き先パネル */
+  .type-panel {
+      padding: 4px;
+      min-width: 65px;
+      min-height: 34px;
+  }
+  .dest-panel {
+      width: 100%;
+      min-height: 42px;
   }
   
   /* パタパタ特有の真ん中の黒い分割線 */
@@ -242,32 +267,32 @@ HTML_CONTENT = """
       box-shadow: 0 1px 0 rgba(255,255,255,0.1);
   }
   
-  /* 高速パタパタ中の回転アニメーション（約3秒用） */
+  /* 高速パタパタ回転 */
   @keyframes flapFast {
-      0% { transform: perspective(400px) rotateX(0deg); }
-      50% { transform: perspective(400px) rotateX(-90deg); }
-      100% { transform: perspective(400px) rotateX(0deg); }
+      0% { transform: perspective(300px) rotateX(0deg); }
+      50% { transform: perspective(300px) rotateX(-90deg); }
+      100% { transform: perspective(300px) rotateX(0deg); }
   }
   .flapping-anim > div {
-      animation: flapFast 0.12s infinite linear;
+      animation: flapFast 0.1s infinite linear;
       transform-origin: center;
   }
 
-  /* 最後の1枚がパタンと落ちるアニメーション */
+  /* 最後の1枚がパタンと落ちる */
   @keyframes flipDownFinal {
-      0% { transform: perspective(400px) rotateX(-90deg); opacity: 0; }
-      100% { transform: perspective(400px) rotateX(0deg); opacity: 1; }
+      0% { transform: perspective(300px) rotateX(-90deg); opacity: 0; }
+      100% { transform: perspective(300px) rotateX(0deg); opacity: 1; }
   }
   .flap-finish > div {
       transform-origin: top;
-      animation: flipDownFinal 0.3s ease-out forwards;
+      animation: flipDownFinal 0.25s ease-out forwards;
   }
 
-  /* --- フォント・カラー設定 --- */
-  .time { font-size: 2.8rem; font-weight: bold; font-family: monospace; letter-spacing: -2px; line-height: 1; position: relative; z-index: 10; }
-  .destination { font-size: 1.8rem; font-weight: bold; text-align: center; width: 100%; line-height: 1.2; letter-spacing: 2px; position: relative; z-index: 10; padding: 4px 0;}
+  /* フォント・文字設定 */
+  .flap-content { position: relative; z-index: 10; line-height: 1; text-align: center; }
+  .destination { font-size: 1.8rem; font-weight: bold; letter-spacing: 2px; }
+  .type-text { font-size: 1.2rem; font-weight: bold; padding: 2px 6px; border-radius: 2px; }
   
-  .type-text { font-size: 1.2rem; font-weight: bold; padding: 2px 6px; border-radius: 2px; position: relative; z-index: 10;}
   .type-local { background-color: #000; color: #fff; border: 1px solid #fff; }
   .type-express { background-color: #ff7e00; color: #fff; border: 1px solid #ff7e00; }
   .type-semi { background-color: #228b22; color: #fff; border: 1px solid #228b22; }
@@ -290,9 +315,8 @@ HTML_CONTENT = """
   @media (max-width: 1024px) { .board { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 600px) {
     .board { grid-template-columns: 1fr; }
-    .direction { font-size: 1.2rem; }
-    .time { font-size: 2.5rem; }
-    .destination { font-size: 1.6rem; }
+    .digit-panel { width: 24px; height: 42px; font-size: 2.2rem; }
+    .destination { font-size: 1.5rem; }
     .ticker-title { font-size: 1rem; padding: 0 10px; }
     .ticker-move { font-size: 1.1rem; }
     .ticker-move.normal { padding-left: 100px; }
@@ -346,13 +370,12 @@ const flapTypes = [
     {text: "回送", cls: "type-local"}
 ];
 
+// 単一フラップをパタパタさせる関数
 function triggerFlap(element, mode, finalData, delayMs) {
-    element.innerHTML = '<div>&nbsp;</div>';
-    
     setTimeout(() => {
         let count = 0;
-        const interval = 100; 
-        const duration = 3000; // パタパタ継続時間 3秒
+        const interval = 80; 
+        const duration = 2800; // 約3秒のパタパタ
         const maxCount = Math.floor(duration / interval);
         
         let currentIndex = Math.floor(Math.random() * 20); 
@@ -365,36 +388,68 @@ function triggerFlap(element, mode, finalData, delayMs) {
                 element.classList.remove('flapping-anim');
                 element.classList.add('flap-finish');
                 
-                if (mode === 'time') element.innerHTML = `<div class="time">${finalData}</div>`;
-                else if (mode === 'type') element.innerHTML = `<div class="type-text ${finalData.cls}">${finalData.text}</div>`;
-                else if (mode === 'dest') element.innerHTML = `<div class="destination">${finalData}</div>`;
-                
-                setTimeout(() => element.classList.remove('flap-finish'), 400);
+                if (mode === 'digit') {
+                    element.innerHTML = `<div class="flap-content">${finalData}</div>`;
+                } else if (mode === 'type') {
+                    element.innerHTML = `<div class="flap-content type-text ${finalData.cls}">${finalData.text}</div>`;
+                } else if (mode === 'dest') {
+                    element.innerHTML = `<div class="flap-content destination">${finalData}</div>`;
+                }
+                setTimeout(() => element.classList.remove('flap-finish'), 300);
             } else {
-                if (mode === 'time') {
-                    const rh = String(Math.floor(Math.random() * 24)).padStart(2, '0');
-                    const rm = String(Math.floor(Math.random() * 60)).padStart(2, '0');
-                    element.innerHTML = `<div class="time">${rh}:${rm}</div>`;
+                if (mode === 'digit') {
+                    element.innerHTML = `<div class="flap-content">${Math.floor(Math.random() * 10)}</div>`;
                 } else if (mode === 'type') {
                     currentIndex = (currentIndex + 1) % flapTypes.length;
                     const d = flapTypes[currentIndex];
-                    element.innerHTML = `<div class="type-text ${d.cls}">${d.text}</div>`;
+                    element.innerHTML = `<div class="flap-content type-text ${d.cls}">${d.text}</div>`;
                 } else if (mode === 'dest') {
                     currentIndex = (currentIndex + 1) % flapDestinations.length;
                     const d = flapDestinations[currentIndex];
-                    element.innerHTML = `<div class="destination">${d}</div>`;
+                    element.innerHTML = `<div class="flap-content destination">${d}</div>`;
                 }
             }
         }, interval);
     }, delayMs);
 }
 
-let prevStates = {
-    umeda: null,
-    takarazuka: null,
-    bus_ikeda: null,
-    bus_ishibashi: null
+// 各列のDOM枠が構築済みかどうか
+const isColumnBuilt = { umeda: false, takarazuka: false, bus_ikeda: false, bus_ishibashi: false };
+// 各行（先発/次発）の直前データを保持
+const prevRowData = {
+    umeda: [null, null],
+    takarazuka: [null, null],
+    bus_ikeda: [null, null],
+    bus_ishibashi: [null, null]
 };
+
+// 初期の行骨格を構築する関数
+function buildColumnSkeleton(colId) {
+    const column = document.getElementById(colId);
+    column.querySelectorAll('.row').forEach(r => r.remove());
+    
+    for (let i = 0; i < 2; i++) {
+        const orderText = i === 0 ? "先発 1st" : "次発 2nd";
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.id = `${colId}-row-${i}`;
+        row.innerHTML = `
+            <div class="order">${orderText}</div>
+            <div class="train-info">
+                <div class="time-group">
+                    <div class="flap-panel digit-panel" data-slot="h1"><div class="flap-content">-</div></div>
+                    <div class="flap-panel digit-panel" data-slot="h2"><div class="flap-content">-</div></div>
+                    <div class="colon">:</div>
+                    <div class="flap-panel digit-panel" data-slot="m1"><div class="flap-content">-</div></div>
+                    <div class="flap-panel digit-panel" data-slot="m2"><div class="flap-content">-</div></div>
+                </div>
+                <div class="flap-panel type-panel" data-slot="type"><div class="flap-content type-text type-local">-</div></div>
+            </div>
+            <div class="flap-panel dest-panel" data-slot="dest"><div class="flap-content destination">-</div></div>
+        `;
+        column.appendChild(row);
+    }
+}
 
 async function fetchTransitData() {
     try {
@@ -404,65 +459,79 @@ async function fetchTransitData() {
         document.getElementById('dia-type').innerText = data.is_weekend ? "土休日ダイヤ" : "平日ダイヤ";
         document.getElementById('dia-type').style.backgroundColor = data.is_weekend ? "#d9534f" : "#5bc0de";
 
-        const updateColumnIfChanged = (colId, dataArray, key) => {
-            const currentStr = JSON.stringify(dataArray);
+        const updateColumn = (colId, dataArray, key) => {
+            const column = document.getElementById(colId);
             
-            if (currentStr !== prevStates[key]) {
-                const column = document.getElementById(colId);
-                const existingRows = column.querySelectorAll('.row');
-                existingRows.forEach(r => r.remove());
-
-                if (!dataArray || dataArray.length === 0) {
-                    const endDiv = document.createElement('div');
-                    endDiv.className = 'row';
-                    endDiv.innerHTML = '<div class="ended">本日の運行は<br>終了しました</div>';
-                    column.appendChild(endDiv);
-                } else {
-                    dataArray.forEach((info, index) => {
-                        const orderText = index === 0 ? "先発 1st" : "次発 2nd";
-                        
-                        let typeClass = "type-local";
-                        if (info.type.includes("急行")) typeClass = "type-express";
-                        else if (info.type.includes("準急")) typeClass = "type-semi";
-                        else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
-                        else if (info.type.includes("特急")) typeClass = "type-ltd";
-                        else if (info.type === "路線") typeClass = "type-route";
-
-                        const row = document.createElement('div');
-                        row.className = 'row';
-                        
-                        row.innerHTML = `
-                            <div class="order">${orderText}</div>
-                            <div class="train-info">
-                                <div class="flap-panel time-panel" style="min-width: 90px; min-height: 45px;"></div>
-                                <div class="flap-panel type-panel" style="padding: 4px; min-width: 60px; min-height: 30px;"></div>
-                            </div>
-                            <div class="flap-panel dest-panel" style="width: 100%; box-sizing: border-box; min-height: 40px;"></div>
-                        `;
-                        column.appendChild(row);
-
-                        const timePanel = row.querySelector('.time-panel');
-                        const typePanel = row.querySelector('.type-panel');
-                        const destPanel = row.querySelector('.dest-panel');
-                        
-                        // 【先発(index=0)が完全に終わった後に次発(index=1)が動き出すタイミング設計】
-                        // 先発は 0ms からスタート (終了は約3.6秒後)
-                        // 次発は先発のパタパタと余韻を考慮し、3800ms (3.8秒) 遅れてスタートさせる
-                        const rowDelay = index === 0 ? 0 : 3800;
-
-                        triggerFlap(timePanel, 'time', info.time, rowDelay);
-                        triggerFlap(typePanel, 'type', {text: info.type, cls: typeClass}, rowDelay + 300);
-                        triggerFlap(destPanel, 'dest', info.dest, rowDelay + 600);
-                    });
-                }
-                prevStates[key] = currentStr;
+            // 運行終了判定
+            if (!dataArray || dataArray.length === 0) {
+                column.querySelectorAll('.row').forEach(r => r.remove());
+                const endDiv = document.createElement('div');
+                endDiv.className = 'row';
+                endDiv.innerHTML = '<div class="ended">本日の運行は<br>終了しました</div>';
+                column.appendChild(endDiv);
+                isColumnBuilt[key] = false;
+                return;
             }
+
+            // 骨格がなければ作成
+            if (!isColumnBuilt[key]) {
+                buildColumnSkeleton(colId);
+                isColumnBuilt[key] = true;
+            }
+
+            // 先発が変わったかどうかを判定
+            const firstChanged = JSON.stringify(dataArray[0]) !== JSON.stringify(prevRowData[key][0]);
+
+            dataArray.forEach((info, index) => {
+                if (index >= 2) return;
+                
+                const curStr = JSON.stringify(info);
+                const prevStr = JSON.stringify(prevRowData[key][index]);
+
+                // 内容が変わった行のみパタパタを回す
+                if (curStr !== prevStr) {
+                    const rowElem = document.getElementById(`${colId}-row-${index}`);
+                    if (!rowElem) return;
+
+                    const [hh, mm] = info.time.split(":");
+                    const h1 = hh[0], h2 = hh[1];
+                    const m1 = mm[0], m2 = mm[1];
+                    
+                    let typeClass = "type-local";
+                    if (info.type.includes("急行")) typeClass = "type-express";
+                    else if (info.type.includes("準急")) typeClass = "type-semi";
+                    else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
+                    else if (info.type.includes("特急")) typeClass = "type-ltd";
+                    else if (info.type === "路線") typeClass = "type-route";
+
+                    const slotH1 = rowElem.querySelector('[data-slot="h1"]');
+                    const slotH2 = rowElem.querySelector('[data-slot="h2"]');
+                    const slotM1 = rowElem.querySelector('[data-slot="m1"]');
+                    const slotM2 = rowElem.querySelector('[data-slot="m2"]');
+                    const slotType = rowElem.querySelector('[data-slot="type"]');
+                    const slotDest = rowElem.querySelector('[data-slot="dest"]');
+
+                    // 【先発が完全に終わるまで次発は静止状態をキープ】
+                    // 先発が変わっている場合、次発のパタパタ開始時間を3.2秒後まで遅延させる
+                    const rowBaseDelay = (index === 1 && firstChanged) ? 3200 : 0;
+
+                    // 4桁の数字、種別、行き先を微小なズレ（各100ms）を付けて回転開始
+                    triggerFlap(slotH1, 'digit', h1, rowBaseDelay);
+                    triggerFlap(slotH2, 'digit', h2, rowBaseDelay + 100);
+                    triggerFlap(slotM1, 'digit', m1, rowBaseDelay + 200);
+                    triggerFlap(slotM2, 'digit', m2, rowBaseDelay + 300);
+                    triggerFlap(slotType, 'type', {text: info.type, cls: typeClass}, rowBaseDelay + 450);
+                    triggerFlap(slotDest, 'dest', info.dest, rowBaseDelay + 600);
+
+                    prevRowData[key][index] = info;
+                }
+            });
         };
 
-        updateColumnIfChanged('col-umeda', data.umeda, 'umeda');
-        updateColumnIfChanged('col-takarazuka', data.takarazuka, 'takarazuka');
-        updateColumnIfChanged('col-bus-ikeda', data.bus_ikeda, 'bus_ikeda');
-        updateColumnIfChanged('col-bus-ishibashi', data.bus_ishibashi, 'bus_ishibashi');
+        updateColumn('col-umeda', data.umeda, 'umeda');
+        updateColumn('col-takarazuka', data.takarazuka, 'takarazuka');
+        updateColumn('col-bus-ikeda', data.bus_ikeda, 'bus_ikeda');
+        updateColumn('col-bus-ishibashi', data.bus_ishibashi, 'bus_ishibashi');
         
         const tickerTitle = document.getElementById('ticker-title');
         const tickerText = document.getElementById('ticker-text');
