@@ -196,7 +196,7 @@ TIMETABLE = {
 # ==========================================
 # 2. フロントエンド（HTML/CSS/JS 時分独立・先発次発独立パタパタ）
 # ==========================================
-HTML_CONTENT = f"""
+HTML_CONTENT = """
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -204,32 +204,32 @@ HTML_CONTENT = f"""
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>運行情報モニタ</title>
 <style>
-  body {{ background-color: #050505; color: #ffffff; font-family: 'Meiryo', sans-serif; margin: 0; padding: 10px; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }}
+  body { background-color: #050505; color: #ffffff; font-family: 'Meiryo', sans-serif; margin: 0; padding: 10px; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
   
-  .board {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex: 1; margin-bottom: 15px; }}
-  .column {{ border: 2px solid #333; display: flex; flex-direction: column; background-color: #111; border-radius: 8px; overflow: hidden; }}
+  .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex: 1; margin-bottom: 15px; }
+  .column { border: 2px solid #333; display: flex; flex-direction: column; background-color: #111; border-radius: 8px; overflow: hidden; }
   
-  .header {{ padding: 10px; font-size: 1.1rem; font-weight: bold; color: #000; text-align: center; }}
-  .umeda {{ background-color: #cce0ff; }}
-  .takarazuka {{ background-color: #ffd9b3; }}
-  .bus {{ background-color: #ccffcc; }}
-  .direction {{ text-align: center; font-size: 1.4rem; padding: 10px 0; border-bottom: 2px solid #555; background-color: #222; }}
-  .direction span {{ font-size: 0.9rem; color: #aaa; }}
+  .header { padding: 10px; font-size: 1.1rem; font-weight: bold; color: #000; text-align: center; }
+  .umeda { background-color: #cce0ff; }
+  .takarazuka { background-color: #ffd9b3; }
+  .bus { background-color: #ccffcc; }
+  .direction { text-align: center; font-size: 1.4rem; padding: 10px 0; border-bottom: 2px solid #555; background-color: #222; }
+  .direction span { font-size: 0.9rem; color: #aaa; }
   
   /* 移動時間バッジ */
-  .walk-badge {{ display: inline-block; background-color: #444; color: #ffd700; font-size: 0.8rem; font-weight: normal; padding: 2px 8px; border-radius: 10px; margin-top: 4px; border: 1px solid #666; }}
+  .walk-badge { display: inline-block; background-color: #444; color: #ffd700; font-size: 0.8rem; font-weight: normal; padding: 2px 8px; border-radius: 10px; margin-top: 4px; border: 1px solid #666; }
 
-  .row {{ padding: 15px; border-bottom: 1px solid #333; flex: 1; display: flex; flex-direction: column; justify-content: center; }}
-  .row:last-child {{ border-bottom: none; }}
-  .order {{ font-size: 1rem; color: #aaa; margin-bottom: 5px; }}
-  .train-info {{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }}
+  .row { padding: 15px; border-bottom: 1px solid #333; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .row:last-child { border-bottom: none; }
+  .order { font-size: 1rem; color: #aaa; margin-bottom: 5px; }
+  .train-info { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   
   /* 時刻ブロック（時2桁 : 分2桁） */
-  .time-group {{ display: flex; align-items: center; gap: 2px; }}
-  .colon {{ font-size: 2.2rem; font-weight: bold; margin: 0 2px; color: #888; line-height: 1; }}
+  .time-group { display: flex; align-items: center; gap: 2px; }
+  .colon { font-size: 2.2rem; font-weight: bold; margin: 0 2px; color: #888; line-height: 1; }
   
   /* --- パタパタ風アニメーションのベースパネル --- */
-  .flap-panel {{
+  .flap-panel {
       position: relative;
       background-color: #1a1a1a;
       border: 1px solid #333;
@@ -240,31 +240,31 @@ HTML_CONTENT = f"""
       justify-content: center;
       overflow: hidden;
       box-sizing: border-box;
-  }}
+  }
   
   /* 数字フラップ専用マス（時2マス、分2マス） */
-  .digit-panel {{
+  .digit-panel {
       width: 28px;
       height: 48px;
       font-size: 2.6rem;
       font-weight: bold;
       font-family: monospace;
       color: #fff;
-  }}
+  }
   
   /* 種別・行き先パネル */
-  .type-panel {{
+  .type-panel {
       padding: 4px;
       min-width: 65px;
       min-height: 34px;
-  }}
-  .dest-panel {{
+  }
+  .dest-panel {
       width: 100%;
       min-height: 42px;
-  }}
+  }
   
   /* パタパタ特有の真ん中の黒い分割線 */
-  .flap-panel::after {{
+  .flap-panel::after {
       content: '';
       position: absolute;
       top: 50%;
@@ -274,62 +274,62 @@ HTML_CONTENT = f"""
       background-color: #000;
       z-index: 15;
       box-shadow: 0 1px 0 rgba(255,255,255,0.1);
-  }}
+  }
   
   /* 高速パタパタ回転 */
-  @keyframes flapFast {{
-      0% {{ transform: perspective(300px) rotateX(0deg); }}
-      50% {{ transform: perspective(300px) rotateX(-90deg); }}
-      100% {{ transform: perspective(300px) rotateX(0deg); }}
-  }}
-  .flapping-anim > div {{
+  @keyframes flapFast {
+      0% { transform: perspective(300px) rotateX(0deg); }
+      50% { transform: perspective(300px) rotateX(-90deg); }
+      100% { transform: perspective(300px) rotateX(0deg); }
+  }
+  .flapping-anim > div {
       animation: flapFast 0.1s infinite linear;
       transform-origin: center;
-  }}
+  }
 
   /* 最後の1枚がパタンと落ちる */
-  @keyframes flipDownFinal {{
-      0% {{ transform: perspective(300px) rotateX(-90deg); opacity: 0; }}
-      100% {{ transform: perspective(300px) rotateX(0deg); opacity: 1; }}
-  }}
-  .flap-finish > div {{
+  @keyframes flipDownFinal {
+      0% { transform: perspective(300px) rotateX(-90deg); opacity: 0; }
+      100% { transform: perspective(300px) rotateX(0deg); opacity: 1; }
+  }
+  .flap-finish > div {
       transform-origin: top;
       animation: flipDownFinal 0.25s ease-out forwards;
-  }}
+  }
 
   /* フォント・文字設定 */
-  .flap-content {{ position: relative; z-index: 10; line-height: 1; text-align: center; }}
-  .destination {{ font-size: 1.8rem; font-weight: bold; letter-spacing: 2px; }}
-  .type-text {{ font-size: 1.2rem; font-weight: bold; padding: 2px 6px; border-radius: 2px; }}
+  .flap-content { position: relative; z-index: 10; line-height: 1; text-align: center; }
+  .destination { font-size: 1.8rem; font-weight: bold; letter-spacing: 2px; }
+  .type-text { font-size: 1.2rem; font-weight: bold; padding: 2px 6px; border-radius: 2px; }
   
-  .type-local {{ background-color: #000; color: #fff; border: 1px solid #fff; }}
-  .type-express {{ background-color: #ff7e00; color: #fff; border: 1px solid #ff7e00; }}
-  .type-semi {{ background-color: #228b22; color: #fff; border: 1px solid #228b22; }}
-  .type-commuter {{ background-color: #e65100; color: #fff; border: 1px solid #e65100; }}
-  .type-ltd {{ background-color: #cc0066; color: #fff; border: 1px solid #cc0066; }}
-  .type-route {{ background-color: #4CAF50; color: #fff; border: 1px solid #4CAF50; }}
+  .type-local { background-color: #000; color: #fff; border: 1px solid #fff; }
+  .type-express { background-color: #ff7e00; color: #fff; border: 1px solid #ff7e00; }
+  .type-semi { background-color: #228b22; color: #fff; border: 1px solid #228b22; }
+  .type-commuter { background-color: #e65100; color: #fff; border: 1px solid #e65100; }
+  .type-ltd { background-color: #cc0066; color: #fff; border: 1px solid #cc0066; }
+  .type-route { background-color: #4CAF50; color: #fff; border: 1px solid #4CAF50; }
 
-  .ended {{ text-align:center; padding-top: 20px; font-size: 1.5rem; font-weight:bold; color:#ff9999; line-height: 1.5; }}
+  .ended { text-align:center; padding-top: 20px; font-size: 1.5rem; font-weight:bold; color:#ff9999; line-height: 1.5; }
   
-  .ticker-wrap {{ width: 100%; background-color: #222; border: 2px solid #444; height: 50px; display: flex; align-items: center; overflow: hidden; position: relative; border-radius: 8px; flex-shrink: 0; }}
-  .ticker-title {{ background-color: #ff3333; color: white; padding: 0 15px; height: 100%; display: flex; align-items: center; font-weight: bold; font-size: 1.2rem; z-index: 10; position: absolute; left: 0; }}
-  .ticker-title.normal {{ background-color: #333; color: #aaa; }}
-  .ticker-move {{ display: inline-block; white-space: nowrap; padding-left: 100%; animation: ticker 20s linear infinite; font-size: 1.3rem; font-weight: bold; color: #ffcc00; }}
-  .ticker-move.normal {{ animation: none; padding-left: 150px; color: #aaa; font-weight: normal; }}
-  @keyframes ticker {{ 0% {{ transform: translate3d(0, 0, 0); }} 100% {{ transform: translate3d(-100%, 0, 0); }} }}
+  .ticker-wrap { width: 100%; background-color: #222; border: 2px solid #444; height: 50px; display: flex; align-items: center; overflow: hidden; position: relative; border-radius: 8px; flex-shrink: 0; }
+  .ticker-title { background-color: #ff3333; color: white; padding: 0 15px; height: 100%; display: flex; align-items: center; font-weight: bold; font-size: 1.2rem; z-index: 10; position: absolute; left: 0; }
+  .ticker-title.normal { background-color: #333; color: #aaa; }
+  .ticker-move { display: inline-block; white-space: nowrap; padding-left: 100%; animation: ticker 20s linear infinite; font-size: 1.3rem; font-weight: bold; color: #ffcc00; }
+  .ticker-move.normal { animation: none; padding-left: 150px; color: #aaa; font-weight: normal; }
+  @keyframes ticker { 0% { transform: translate3d(0, 0, 0); } 100% { transform: translate3d(-100%, 0, 0); } }
   
-  .footer-info {{ display: flex; justify-content: flex-end; align-items: center; gap: 15px; margin-top: 5px; font-size: 0.9rem; color: #777; }}
-  #dia-type {{ background-color: #555; padding: 3px 10px; border-radius: 12px; font-weight: bold; color: #fff; }}
+  .footer-info { display: flex; justify-content: flex-end; align-items: center; gap: 15px; margin-top: 5px; font-size: 0.9rem; color: #777; }
+  #dia-type { background-color: #555; padding: 3px 10px; border-radius: 12px; font-weight: bold; color: #fff; }
   
-  @media (max-width: 1024px) {{ .board {{ grid-template-columns: repeat(2, 1fr); }} }}
-  @media (max-width: 600px) {{
-    .board {{ grid-template-columns: 1fr; }}
-    .digit-panel {{ width: 24px; height: 42px; font-size: 2.2rem; }}
-    .destination {{ font-size: 1.5rem; }}
-    .ticker-title {{ font-size: 1rem; padding: 0 10px; }}
-    .ticker-move {{ font-size: 1.1rem; }}
-    .ticker-move.normal {{ padding-left: 100px; }}
-  }}
+  @media (max-width: 1024px) { .board { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) {
+    .board { grid-template-columns: 1fr; }
+    .digit-panel { width: 24px; height: 42px; font-size: 2.2rem; }
+    .destination { font-size: 1.5rem; }
+    .ticker-title { font-size: 1rem; padding: 0 10px; }
+    .ticker-move { font-size: 1.1rem; }
+    .ticker-move.normal { padding-left: 100px; }
+  }
 </style>
 </head>
 <body>
@@ -337,19 +337,19 @@ HTML_CONTENT = f"""
 <div class="board">
   <div class="column" id="col-umeda">
     <div class="header umeda">宝塚本線 Takarazuka Line</div>
-    <div class="direction">大阪梅田方面<br><span>for Osaka-umeda</span><br><div class="walk-badge">🚶 徒歩{WALK_TIME_STATION}分考慮</div></div>
+    <div class="direction">大阪梅田方面<br><span>for Osaka-umeda</span><br><div class="walk-badge">🚶 徒歩15分考慮</div></div>
   </div>
   <div class="column" id="col-takarazuka">
     <div class="header takarazuka">宝塚本線 Takarazuka Line</div>
-    <div class="direction">宝塚方面<br><span>for Takarazuka</span><br><div class="walk-badge">🚶 徒歩{WALK_TIME_STATION}分考慮</div></div>
+    <div class="direction">宝塚方面<br><span>for Takarazuka</span><br><div class="walk-badge">🚶 徒歩15分考慮</div></div>
   </div>
   <div class="column" id="col-bus-ikeda">
     <div class="header bus">阪急バス Hankyu Bus</div>
-    <div class="direction">池田駅 方面<br><span>for Ikeda Sta.</span><br><div class="walk-badge">🚶 徒歩{WALK_TIME_BUS}分考慮</div></div>
+    <div class="direction">池田駅 方面<br><span>for Ikeda Sta.</span><br><div class="walk-badge">🚶 徒歩5分考慮</div></div>
   </div>
   <div class="column" id="col-bus-ishibashi">
     <div class="header bus">阪急バス Hankyu Bus</div>
-    <div class="direction">石橋・大阪空港 方面<br><span>for Ishibashi / Airport</span><br><div class="walk-badge">🚶 徒歩{WALK_TIME_BUS}分考慮</div></div>
+    <div class="direction">石橋・大阪空港 方面<br><span>for Ishibashi / Airport</span><br><div class="walk-badge">🚶 徒歩5分考慮</div></div>
   </div>
 </div>
 
@@ -379,8 +379,8 @@ const flapTypes = [
     {text: "回送", cls: "type-local"}
 ];
 
-function triggerFlap(element, mode, finalData, delayMs) {{
-    setTimeout(() => {{
+function triggerFlap(element, mode, finalData, delayMs) {
+    setTimeout(() => {
         let count = 0;
         const interval = 80; 
         const duration = 2800;
@@ -389,57 +389,57 @@ function triggerFlap(element, mode, finalData, delayMs) {{
         let currentIndex = Math.floor(Math.random() * 20); 
         element.classList.add('flapping-anim');
         
-        const timer = setInterval(() => {{
+        const timer = setInterval(() => {
             count++;
-            if (count >= maxCount) {{
+            if (count >= maxCount) {
                 clearInterval(timer);
                 element.classList.remove('flapping-anim');
                 element.classList.add('flap-finish');
                 
-                if (mode === 'digit') {{
-                    element.innerHTML = `<div class="flap-content">${{finalData}}</div>`;
-                }} else if (mode === 'type') {{
-                    element.innerHTML = `<div class="flap-content type-text ${{finalData.cls}}">${{finalData.text}}</div>`;
-                }} else if (mode === 'dest') {{
-                    element.innerHTML = `<div class="flap-content destination">${{finalData}}</div>`;
-                }}
+                if (mode === 'digit') {
+                    element.innerHTML = `<div class="flap-content">${finalData}</div>`;
+                } else if (mode === 'type') {
+                    element.innerHTML = `<div class="flap-content type-text ${finalData.cls}">${finalData.text}</div>`;
+                } else if (mode === 'dest') {
+                    element.innerHTML = `<div class="flap-content destination">${finalData}</div>`;
+                }
                 setTimeout(() => element.classList.remove('flap-finish'), 300);
-            }} else {{
-                if (mode === 'digit') {{
-                    element.innerHTML = `<div class="flap-content">${{Math.floor(Math.random() * 10)}}</div>`;
-                }} else if (mode === 'type') {{
+            } else {
+                if (mode === 'digit') {
+                    element.innerHTML = `<div class="flap-content">${Math.floor(Math.random() * 10)}</div>`;
+                } else if (mode === 'type') {
                     currentIndex = (currentIndex + 1) % flapTypes.length;
                     const d = flapTypes[currentIndex];
-                    element.innerHTML = `<div class="flap-content type-text ${{d.cls}}">${{d.text}}</div>`;
-                }} else if (mode === 'dest') {{
+                    element.innerHTML = `<div class="flap-content type-text ${d.cls}">${d.text}</div>`;
+                } else if (mode === 'dest') {
                     currentIndex = (currentIndex + 1) % flapDestinations.length;
                     const d = flapDestinations[currentIndex];
-                    element.innerHTML = `<div class="flap-content destination">${{d}}</div>`;
-                }}
-            }}
-        }}, interval);
-    }}, delayMs);
-}}
+                    element.innerHTML = `<div class="flap-content destination">${d}</div>`;
+                }
+            }
+        }, interval);
+    }, delayMs);
+}
 
-const isColumnBuilt = {{ umeda: false, takarazuka: false, bus_ikeda: false, bus_ishibashi: false }};
-const prevRowData = {{
+const isColumnBuilt = { umeda: false, takarazuka: false, bus_ikeda: false, bus_ishibashi: false };
+const prevRowData = {
     umeda: [null, null],
     takarazuka: [null, null],
     bus_ikeda: [null, null],
     bus_ishibashi: [null, null]
-}};
+};
 
-function buildColumnSkeleton(colId) {{
+function buildColumnSkeleton(colId) {
     const column = document.getElementById(colId);
     column.querySelectorAll('.row').forEach(r => r.remove());
     
-    for (let i = 0; i < 2; i++) {{
+    for (let i = 0; i < 2; i++) {
         const orderText = i === 0 ? "先発 1st" : "次発 2nd";
         const row = document.createElement('div');
         row.className = 'row';
-        row.id = `${{colId}}-row-${{i}}`;
+        row.id = `${colId}-row-${i}`;
         row.innerHTML = `
-            <div class="order">${{orderText}}</div>
+            <div class="order">${orderText}</div>
             <div class="train-info">
                 <div class="time-group">
                     <div class="flap-panel digit-panel" data-slot="h1"><div class="flap-content">-</div></div>
@@ -453,21 +453,21 @@ function buildColumnSkeleton(colId) {{
             <div class="flap-panel dest-panel" data-slot="dest"><div class="flap-content destination">-</div></div>
         `;
         column.appendChild(row);
-    }}
-}}
+    }
+}
 
-async function fetchTransitData() {{
-    try {{
+async function fetchTransitData() {
+    try {
         const response = await fetch('/api/transit');
         const data = await response.json();
         
         document.getElementById('dia-type').innerText = data.is_weekend ? "土休日ダイヤ" : "平日ダイヤ";
         document.getElementById('dia-type').style.backgroundColor = data.is_weekend ? "#d9534f" : "#5bc0de";
 
-        const updateColumn = (colId, dataArray, key) => {{
+        const updateColumn = (colId, dataArray, key) => {
             const column = document.getElementById(colId);
             
-            if (!dataArray || dataArray.length === 0) {{
+            if (!dataArray || dataArray.length === 0) {
                 column.querySelectorAll('.row').forEach(r => r.remove());
                 const endDiv = document.createElement('div');
                 endDiv.className = 'row';
@@ -475,23 +475,23 @@ async function fetchTransitData() {{
                 column.appendChild(endDiv);
                 isColumnBuilt[key] = false;
                 return;
-            }}
+            }
 
-            if (!isColumnBuilt[key]) {{
+            if (!isColumnBuilt[key]) {
                 buildColumnSkeleton(colId);
                 isColumnBuilt[key] = true;
-            }}
+            }
 
             const firstChanged = JSON.stringify(dataArray[0]) !== JSON.stringify(prevRowData[key][0]);
 
-            dataArray.forEach((info, index) => {{
+            dataArray.forEach((info, index) => {
                 if (index >= 2) return;
                 
                 const curStr = JSON.stringify(info);
                 const prevStr = JSON.stringify(prevRowData[key][index]);
 
-                if (curStr !== prevStr) {{
-                    const rowElem = document.getElementById(`${{colId}}-row-${{index}}`);
+                if (curStr !== prevStr) {
+                    const rowElem = document.getElementById(`${colId}-row-${index}`);
                     if (!rowElem) return;
 
                     const [hh, mm] = info.time.split(":");
@@ -518,13 +518,13 @@ async function fetchTransitData() {{
                     triggerFlap(slotH2, 'digit', h2, rowBaseDelay + 100);
                     triggerFlap(slotM1, 'digit', m1, rowBaseDelay + 200);
                     triggerFlap(slotM2, 'digit', m2, rowBaseDelay + 300);
-                    triggerFlap(slotType, 'type', {{text: info.type, cls: typeClass}}, rowBaseDelay + 450);
+                    triggerFlap(slotType, 'type', {text: info.type, cls: typeClass}, rowBaseDelay + 450);
                     triggerFlap(slotDest, 'dest', info.dest, rowBaseDelay + 600);
 
                     prevRowData[key][index] = info;
-                }}
-            }});
-        }};
+                }
+            });
+        };
 
         updateColumn('col-umeda', data.umeda, 'umeda');
         updateColumn('col-takarazuka', data.takarazuka, 'takarazuka');
@@ -533,21 +533,21 @@ async function fetchTransitData() {{
         
         const tickerTitle = document.getElementById('ticker-title');
         const tickerText = document.getElementById('ticker-text');
-        if (data.status_info !== "平常運転") {{
+        if (data.status_info !== "平常運転") {
             tickerTitle.className = "ticker-title";
             tickerText.className = "ticker-move";
             tickerText.innerText = data.status_info;
-        }} else {{
+        } else {
             tickerTitle.className = "ticker-title normal";
             tickerText.className = "ticker-move normal";
             tickerText.innerText = "現在、遅延等の情報はありません。";
-        }}
+        }
         
-        document.getElementById('status').innerText = `最終更新: ${{data.updated_at}}`;
-    }} catch (error) {{
+        document.getElementById('status').innerText = `最終更新: ${data.updated_at}`;
+    } catch (error) {
         console.error(error);
-    }}
-}}
+    }
+}
 
 fetchTransitData();
 setInterval(fetchTransitData, 10000);
@@ -580,12 +580,7 @@ def get_today_timetable(timetable_dict):
         return timetable_dict["weekday"]
 
 def get_next_two_departures(timetable_list, default_dest, default_kind, offset_minutes=0):
-    """
-    offset_minutes: 徒歩移動時間（分）
-    現在時刻 + offset_minutes より後に出発する直近2便を取得する
-    """
     now = datetime.now(JST)
-    # 現在時刻に移動時間を加算
     target_minutes = now.hour * 60 + now.minute + offset_minutes
     
     if now.hour < 4:
@@ -606,7 +601,6 @@ def get_next_two_departures(timetable_list, default_dest, default_kind, offset_m
         if h < 4:
             t_minutes += 24 * 60
             
-        # 「目標時刻（現在＋移動時間）」以降に出る便をピックアップ
         if t_minutes > target_minutes:
             future_times.append({"time": f"{h_str}:{m_str}", "dest": dest, "type": kind})
             
@@ -631,7 +625,6 @@ def read_transit_info():
     is_weekend = is_weekend_or_holiday(logical_date)
     
     return {
-        # 電車は +15分、バスは +5分 を考慮して抽出
         "umeda": get_next_two_departures(get_today_timetable(TIMETABLE["umeda"]), "大阪梅田", "普通", WALK_TIME_STATION),
         "takarazuka": get_next_two_departures(get_today_timetable(TIMETABLE["takarazuka"]), "宝塚", "普通", WALK_TIME_STATION),
         "bus_ikeda": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ikeda"]), "阪急池田駅", "路線", WALK_TIME_BUS),
