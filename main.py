@@ -3,11 +3,14 @@ from fastapi.responses import HTMLResponse
 import requests
 from bs4 import BeautifulSoup
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 app = FastAPI()
 
-# --- HTMLコード（4列化 ＆ 運行終了対応） ---
+# 日本時間（JST）のタイムゾーンを定義
+JST = timezone(timedelta(hours=+9), 'JST')
+
+# --- HTMLコード（前回から変更なし） ---
 HTML_CONTENT = """
 <!DOCTYPE html>
 <html lang="ja">
@@ -16,7 +19,6 @@ HTML_CONTENT = """
 <title>運行情報モニタ</title>
 <style>
   body { background-color: #050505; color: #ffffff; font-family: 'Meiryo', sans-serif; margin: 0; padding: 10px; overflow: hidden; }
-  /* 4列になるためgapを少し狭めました */
   .board { display: flex; gap: 10px; height: 95vh; }
   .column { flex: 1; border: 2px solid #333; display: flex; flex-direction: column; }
   
@@ -30,7 +32,6 @@ HTML_CONTENT = """
   .order { font-size: 1.1rem; color: #aaa; margin-bottom: 5px; }
   
   .train-info { display: flex; align-items: center; justify-content: space-between; }
-  /* 4列で文字がはみ出さないようサイズを微調整 */
   .time { font-size: 3rem; font-weight: bold; font-family: monospace; letter-spacing: -2px; }
   
   .type { padding: 5px 10px; font-size: 1.3rem; font-weight: bold; border: 2px solid #fff; border-radius: 4px; }
@@ -45,25 +46,18 @@ HTML_CONTENT = """
 <body>
 
 <div class="board">
-  <!-- 1列目: 梅田方面 -->
   <div class="column" id="col-umeda">
     <div class="header umeda">宝塚本線 Takarazuka Line</div>
     <div class="direction">大阪梅田方面<br><span style="font-size:1rem;">for Osaka-umeda</span></div>
   </div>
-
-  <!-- 2列目: 宝塚方面 -->
   <div class="column" id="col-takarazuka">
     <div class="header takarazuka">宝塚本線 Takarazuka Line</div>
     <div class="direction">宝塚方面<br><span style="font-size:1rem;">for Takarazuka</span></div>
   </div>
-
-  <!-- 3列目: バス (池田駅) -->
   <div class="column" id="col-bus-ikeda">
     <div class="header bus">阪急バス Hankyu Bus</div>
     <div class="direction">池田駅 方面<br><span style="font-size:1rem;">for Ikeda Sta.</span></div>
   </div>
-
-  <!-- 4列目: バス (石橋阪大前・空港) -->
   <div class="column" id="col-bus-ishibashi">
     <div class="header bus">阪急バス Hankyu Bus</div>
     <div class="direction">石橋・大阪空港 方面<br><span style="font-size:1rem;">for Ishibashi / Airport</span></div>
@@ -78,15 +72,12 @@ async function fetchTransitData() {
         const response = await fetch('/api/transit');
         const data = await response.json();
         
-        // 列ごとにデータを動的生成する関数
         const renderRows = (colId, dataArray, isBus, destStr) => {
             const column = document.getElementById(colId);
-            
-            // 既存の.row要素をいったん全て削除
             const existingRows = column.querySelectorAll('.row');
             existingRows.forEach(r => r.remove());
 
-            // 取得データが空の場合（終電・終バス後）
+            // 配列が空、またはエラーメッセージを含んでいる場合は「終了」または「エラー」扱い
             if (!dataArray || dataArray.length === 0) {
                 const endDiv = document.createElement('div');
                 endDiv.className = 'row';
@@ -95,9 +86,8 @@ async function fetchTransitData() {
                 return;
             }
 
-            // データがある場合は行を作成
             dataArray.forEach((info, index) => {
-                if (index >= 2) return; // 最大2件まで表示
+                if (index >= 2) return; 
                 const orderText = index === 0 ? "先発 1st" : "次発 2nd";
                 const row = document.createElement('div');
                 row.className = 'row';
@@ -126,7 +116,6 @@ async function fetchTransitData() {
             });
         };
 
-        // 各列の描画処理を実行
         renderRows('col-umeda', data.umeda, false, '大阪梅田');
         renderRows('col-takarazuka', data.takarazuka, false, '宝塚');
         renderRows('col-bus-ikeda', data.bus_ikeda, true, '');
@@ -147,25 +136,23 @@ setInterval(fetchTransitData, 60000);
 """
 
 def filter_ended_trains(results):
-    """取得した電車の時間が現在時刻から2時間以上先の場合、終電終了と判定する"""
     if not results:
         return []
     
     first_time_str = results[0].split("発")[0].strip()
     try:
-        now = datetime.now()
+        # サーバー時刻ではなく、日本時間(JST)を明示的に取得
+        now = datetime.now(JST)
         h, m = map(int, first_time_str.split(":"))
         
         now_minutes = now.hour * 60 + now.minute
         dep_minutes = h * 60 + m
         
-        # 翌日の朝の時刻を拾った場合の補正（現在20時以降で、取得結果が午前中の場合）
         if now_minutes >= 20 * 60 and dep_minutes < 10 * 60:
             dep_minutes += 24 * 60
             
         diff = dep_minutes - now_minutes
         
-        # 次の電車まで120分（2時間）以上空いていれば、終電終了とみなして空リストを返す
         if diff >= 120:
             return []
     except Exception:
@@ -174,7 +161,6 @@ def filter_ended_trains(results):
     return results
 
 def get_train_times(from_station, to_station):
-    """Yahoo!乗換案内から直近の出発時刻を取得"""
     base_url = "https://transit.yahoo.co.jp/search/result"
     params = {
         "from": from_station,
@@ -200,8 +186,8 @@ def get_train_times(from_station, to_station):
         return []
 
 def get_bus_approach_info(target_url):
-    """阪急バスのWebサイトから接近状況を取得"""
-    if not target_url or target_url == "URLをここに入力":
+    # URLが未入力の場合は空リストを返す（終了と表示される原因）
+    if not target_url or "URLをここに入力" in target_url:
         return []
         
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -227,18 +213,16 @@ def get_bus_approach_info(target_url):
 
 @app.get("/api/transit")
 def read_transit_info():
-    """フロントエンド用のJSONデータを生成して配信"""
-    
-    # ユーザー設定: 阪急バスの接近情報ページURLを2つそれぞれ設定してください
-    bus_ikeda_url = "URLをここに入力" 
-    bus_ishibashi_url = "URLをここに入力"
+    # ⚠️【重要】以下の2箇所に、実際の阪急バス接近情報のURLを必ず貼り付けてください
+    bus_ikeda_url = "https://transfer-cloud.navitime.biz/hankyubus/approachings?departure-busstop=00020267&arrival-busstop=00020026" 
+    bus_ishibashi_url = "https://transfer-cloud.navitime.biz/hankyubus/approachings?departure-busstop=00020267&arrival-busstop=00020850"
     
     return {
         "umeda": get_train_times("池田(大阪府)", "大阪梅田(阪急線)"),
         "takarazuka": get_train_times("池田(大阪府)", "宝塚"),
         "bus_ikeda": get_bus_approach_info(bus_ikeda_url),
         "bus_ishibashi": get_bus_approach_info(bus_ishibashi_url),
-        "updated_at": datetime.now().strftime('%H:%M:%S')
+        "updated_at": datetime.now(JST).strftime('%H:%M:%S') # 右下の更新時刻もJSTに修正
     }
 
 @app.get("/")
