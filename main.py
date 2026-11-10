@@ -287,7 +287,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 2. フロントエンド（HTML/CSS/JS 終電・終バス・営業終了対応版）
+# 2. フロントエンド（HTML/CSS/JS 完全版）
 # ==========================================
 HTML_CONTENT = """
 <!DOCTYPE html>
@@ -610,8 +610,6 @@ async function fetchTransitData() {
                 isColumnBuilt[key] = true;
             }
 
-            // 常に2スロット分（先発・次発）の表示データを用意
-            // データが足りない場合は「営業終了」のダミーオブジェクトを充当
             const displayRows = [
                 dataArray[0] || { time: "--:--", dest: "営業終了", type: "--", is_closed: true, is_last: false },
                 dataArray[1] || { time: "--:--", dest: "営業終了", type: "--", is_closed: true, is_last: false }
@@ -637,7 +635,6 @@ async function fetchTransitData() {
 
                     const rowBaseDelay = (index === 1 && firstChanged) ? 3200 : 0;
 
-                    // 営業終了の場合のパタパタ
                     if (info.is_closed) {
                         badgeSlot.innerHTML = "";
                         triggerFlap(slotH1, 'digit', '-', rowBaseDelay);
@@ -647,7 +644,6 @@ async function fetchTransitData() {
                         triggerFlap(slotType, 'type', { text: "終了", cls: "type-closed" }, rowBaseDelay + 450);
                         triggerFlap(slotDest, 'dest', "営業終了", rowBaseDelay + 600);
                     } else {
-                        // 終電/終バスタグの付与
                         if (info.is_last) {
                             const badgeText = key.startsWith('bus') ? "終バス" : "終電";
                             badgeSlot.innerHTML = `<span class="last-badge">${badgeText}</span>`;
@@ -710,7 +706,7 @@ setInterval(fetchTransitData, 10000);
 """
 
 # ==========================================
-# 3. バックエンド処理（終電・終バス判定追加）
+# 3. バックエンド処理（多重化ステータス監視対応）
 # ==========================================
 def get_logical_date():
     now = datetime.now(JST)
@@ -757,7 +753,6 @@ def get_next_two_departures(timetable_list, default_dest, default_kind, offset_m
             t_minutes += 24 * 60
             
         if t_minutes > target_minutes:
-            # その日の最後の便かどうかをフラグ付け
             is_last = (idx == total_count - 1)
             future_times.append({
                 "time": f"{h_str}:{m_str}",
@@ -770,17 +765,44 @@ def get_next_two_departures(timetable_list, default_dest, default_kind, offset_m
     return future_times[:2]
 
 def get_railway_status():
-    url = "https://transit.yahoo.co.jp/diainfo/284/0"
-    headers = {"User-Agent": "Mozilla/5.0"}
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    }
+    
+    # 1. プライマリ：Yahoo!路線情報
     try:
-        res = requests.get(url, headers=headers, timeout=5)
-        soup = BeautifulSoup(res.text, "html.parser")
-        trouble_dd = soup.find("dd", class_="trouble")
-        if trouble_dd:
-            return f"【阪急宝塚線】{trouble_dd.get_text(strip=True)}"
-        return "平常運転"
-    except Exception:
-        return "平常運転"
+        url_yahoo = "https://transit.yahoo.co.jp/diainfo/284/0"
+        res_y = requests.get(url_yahoo, headers=headers, timeout=4)
+        if res_y.status_code == 200:
+            soup_y = BeautifulSoup(res_y.text, "html.parser")
+            status_box = soup_y.find("div", id="mdServiceStatus")
+            if status_box:
+                dt = status_box.find("dt")
+                dd = status_box.find("dd")
+                title = dt.get_text(strip=True) if dt else ""
+                detail = dd.get_text(strip=True) if dd else ""
+                if title and "平常" not in title:
+                    return f"【阪急宝塚線】{title}：{detail}" if detail else f"【阪急宝塚線】{title}"
+    except Exception as e:
+        print(f"Yahoo運行情報取得失敗: {e}")
+
+    # 2. バックアップ：阪急電鉄 公式運行情報
+    try:
+        url_hankyu = "https://www.hankyu.co.jp/railinfo/index.html"
+        res_h = requests.get(url_hankyu, headers=headers, timeout=4)
+        if res_h.status_code == 200:
+            soup_h = BeautifulSoup(res_h.text, "html.parser")
+            page_text = soup_h.get_text()
+            if "宝塚線" in page_text:
+                trouble_elems = soup_h.find_all(["div", "p", "li"], class_=lambda c: c and any(k in c for k in ["trouble", "info", "status", "message"]))
+                for elem in trouble_elems:
+                    text = elem.get_text(strip=True)
+                    if "宝塚線" in text and any(w in text for w in ["遅れ", "見合わせ", "運休", "事故"]):
+                        return f"【公式情報】{text}"
+    except Exception as e:
+        print(f"阪急公式運行情報取得失敗: {e}")
+
+    return "平常運転"
 
 @app.get("/api/transit")
 def read_transit_info():
