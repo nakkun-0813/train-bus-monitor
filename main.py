@@ -1,18 +1,21 @@
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-import requests
-from bs4 import BeautifulSoup
-from datetime import datetime, timezone, timedelta
-import jpholiday
 
 app = FastAPI()
-JST = timezone(timedelta(hours=+9), 'JST')
 
-# 静的ファイルとテンプレートのマウント
-app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
-templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+# main.py の位置を基準にした絶対パス
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+TEMPLATES_DIR = BASE_DIR / "templates"
 
+# ディレクトリが存在しない場合は自動作成して起動時クラッシュを防止
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
+
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 # ==========================================
 # 0. 移動時間（徒歩分数）の設定
 # ==========================================
