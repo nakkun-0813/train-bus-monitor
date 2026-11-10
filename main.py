@@ -419,12 +419,12 @@ def read_transit_info():
         "updated_at": datetime.now(JST).strftime('%H:%M:%S')
     }
 
-# Render死活監視（HEADメソッド）およびテンプレート見失い時の安全フォールバック対応
+# Render死活監視（HEADメソッド）対応 & Starlette新仕様の引数指定
 @app.api_route("/", methods=["GET", "HEAD"])
 async def read_root(request: Request):
     index_file = TEMPLATES_DIR / "index.html"
     if index_file.exists():
-        return templates.TemplateResponse("index.html", {"request": request})
+        return templates.TemplateResponse(request=request, name="index.html")
     
     return HTMLResponse(
         "<h1>運行情報モニタ</h1><p>templates/index.html が見つかりません。リポジトリの配置を確認してください。</p>",
