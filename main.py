@@ -1,24 +1,32 @@
 from pathlib import Path
 from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+import requests
+from bs4 import BeautifulSoup
+from datetime import datetime, timezone, timedelta
+import jpholiday
 
 app = FastAPI()
+JST = timezone(timedelta(hours=+9), 'JST')
 
-# main.py の位置を基準にした絶対パス
+# ==========================================
+# 0. パス解決 & ディレクトリ初期化
+# ==========================================
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 TEMPLATES_DIR = BASE_DIR / "templates"
 
-# ディレクトリが存在しない場合は自動作成して起動時クラッシュを防止
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
 
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-# ==========================================
-# 0. 移動時間（徒歩分数）の設定
-# ==========================================
+
+# 移動時間（徒歩分数）
 WALK_TIME_STATION = 15  # 池田駅まで徒歩15分
 WALK_TIME_BUS = 5       # バス停（五月山公園・大広寺）まで徒歩5分
 
@@ -295,7 +303,7 @@ TIMETABLE = {
 }
 
 # ==========================================
-# 3. バックエンド処理
+# 2. バックエンド処理
 # ==========================================
 def get_logical_date():
     now = datetime.now(JST)
@@ -393,6 +401,9 @@ def get_railway_status():
 
     return "平常運転"
 
+# ==========================================
+# 3. エンドポイント定義
+# ==========================================
 @app.get("/api/transit")
 def read_transit_info():
     logical_date = get_logical_date()
@@ -408,6 +419,14 @@ def read_transit_info():
         "updated_at": datetime.now(JST).strftime('%H:%M:%S')
     }
 
-@app.get("/")
-def read_root(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+# Render死活監視（HEADメソッド）およびテンプレート見失い時の安全フォールバック対応
+@app.api_route("/", methods=["GET", "HEAD"])
+async def read_root(request: Request):
+    index_file = TEMPLATES_DIR / "index.html"
+    if index_file.exists():
+        return templates.TemplateResponse("index.html", {"request": request})
+    
+    return HTMLResponse(
+        "<h1>運行情報モニタ</h1><p>templates/index.html が見つかりません。リポジトリの配置を確認してください。</p>",
+        status_code=200
+    )
