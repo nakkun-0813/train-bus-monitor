@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>運行情報モニタ</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="board">
+  <!-- 電車：池田駅 梅田方面 -->
+  <div class="column" id="col-umeda">
+    <div class="header umeda">
+      <div class="line-title">阪急電鉄 宝塚線</div>
+      <div class="station-title">池田駅 / Ikeda Sta.</div>
+    </div>
+    <div class="direction">大阪梅田方面<br><span>for Osaka-umeda</span><br><div class="walk-badge">🚶 徒歩15分考慮</div></div>
+  </div>
+
+  <!-- 電車：池田駅 宝塚方面 -->
+  <div class="column" id="col-takarazuka">
+    <div class="header takarazuka">
+      <div class="line-title">阪急電鉄 宝塚線</div>
+      <div class="station-title">池田駅 / Ikeda Sta.</div>
+    </div>
+    <div class="direction">宝塚方面<br><span>for Takarazuka</span><br><div class="walk-badge">🚶 徒歩15分考慮</div></div>
+  </div>
+
+  <!-- バス：五月山公園・大広寺 池田駅方面 -->
+  <div class="column" id="col-bus-ikeda">
+    <div class="header bus">
+      <div class="line-title">阪急バス</div>
+      <div class="station-title">五月山公園・大広寺（西向き）</div>
+    </div>
+    <div class="direction">池田駅 方面<br><span>for Ikeda Sta.</span><br><div class="walk-badge">🚶 徒歩5分考慮</div></div>
+  </div>
+
+  <!-- バス：五月山公園・大広寺 石橋・空港方面 -->
+  <div class="column" id="col-bus-ishibashi">
+    <div class="header bus">
+      <div class="line-title">阪急バス</div>
+      <div class="station-title">五月山公園・大広寺（東向き）</div>
+    </div>
+    <div class="direction">石橋・大阪空港 方面<br><span>for Ishibashi / Airport</span><br><div class="walk-badge">🚶 徒歩5分考慮</div></div>
+  </div>
+</div>
+
+<div class="ticker-wrap" id="ticker-wrap">
+  <div class="ticker-title normal" id="ticker-title">運行情報</div>
+  <div class="ticker-move normal" id="ticker-text">平常運転</div>
+</div>
+
+<div class="footer-info">
+  <div id="status">更新待機中...</div>
+  <div id="dia-type">--ダイヤ</div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

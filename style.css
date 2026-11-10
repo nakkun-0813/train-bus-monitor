@@ -1,0 +1,266 @@
+body {
+  background-color: #050505;
+  color: #ffffff;
+  font-family: 'Meiryo', sans-serif;
+  margin: 0;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  flex: 1;
+  margin-bottom: 15px;
+}
+
+.column {
+  border: 2px solid #333;
+  display: flex;
+  flex-direction: column;
+  background-color: #111;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.header {
+  padding: 8px 10px;
+  font-weight: bold;
+  color: #000;
+  text-align: center;
+}
+.header .line-title { font-size: 1.1rem; line-height: 1.2; }
+.header .station-title { font-size: 0.95rem; font-weight: normal; margin-top: 2px; }
+
+.umeda { background-color: #cce0ff; }
+.takarazuka { background-color: #ffd9b3; }
+.bus { background-color: #ccffcc; }
+
+.direction {
+  text-align: center;
+  font-size: 1.4rem;
+  padding: 10px 0;
+  border-bottom: 2px solid #555;
+  background-color: #222;
+}
+.direction span { font-size: 0.9rem; color: #aaa; }
+
+/* 移動時間バッジ */
+.walk-badge {
+  display: inline-block;
+  background-color: #444;
+  color: #ffd700;
+  font-size: 0.8rem;
+  font-weight: normal;
+  padding: 2px 8px;
+  border-radius: 10px;
+  margin-top: 4px;
+  border: 1px solid #666;
+}
+
+.row {
+  padding: 15px;
+  border-bottom: 1px solid #333;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.row:last-child { border-bottom: none; }
+
+.order-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.order { font-size: 1rem; color: #aaa; }
+
+/* 終電・終バスタグ */
+.last-badge {
+  background-color: #d90000;
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: bold;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid #ff4d4d;
+  animation: blinkRed 1.5s infinite;
+}
+@keyframes blinkRed {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.train-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+/* 時刻ブロック（時2桁 : 分2桁） */
+.time-group { display: flex; align-items: center; gap: 2px; }
+.colon {
+  font-size: 2.2rem;
+  font-weight: bold;
+  margin: 0 2px;
+  color: #888;
+  line-height: 1;
+}
+
+/* パタパタ風アニメーションのベースパネル */
+.flap-panel {
+  position: relative;
+  background-color: #1a1a1a;
+  border: 1px solid #333;
+  border-radius: 4px;
+  box-shadow: inset 0 2px 4px rgba(255,255,255,0.1), 0 3px 5px rgba(0,0,0,0.8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* 数字フラップ専用マス */
+.digit-panel {
+  width: 28px;
+  height: 48px;
+  font-size: 2.6rem;
+  font-weight: bold;
+  font-family: monospace;
+  color: #fff;
+}
+
+/* 種別・行き先パネル */
+.type-panel {
+  padding: 4px;
+  min-width: 65px;
+  min-height: 34px;
+}
+.dest-panel {
+  width: 100%;
+  min-height: 42px;
+}
+
+/* パタパタ特有の真ん中の黒い分割線 */
+.flap-panel::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background-color: #000;
+  z-index: 15;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.1);
+}
+
+/* 高速パタパタ回転 */
+@keyframes flapFast {
+  0% { transform: perspective(300px) rotateX(0deg); }
+  50% { transform: perspective(300px) rotateX(-90deg); }
+  100% { transform: perspective(300px) rotateX(0deg); }
+}
+.flapping-anim > div {
+  animation: flapFast 0.1s infinite linear;
+  transform-origin: center;
+}
+
+/* 最後の1枚がパタンと落ちる */
+@keyframes flipDownFinal {
+  0% { transform: perspective(300px) rotateX(-90deg); opacity: 0; }
+  100% { transform: perspective(300px) rotateX(0deg); opacity: 1; }
+}
+.flap-finish > div {
+  transform-origin: top;
+  animation: flipDownFinal 0.25s ease-out forwards;
+}
+
+/* フォント・文字設定 */
+.flap-content { position: relative; z-index: 10; line-height: 1; text-align: center; }
+.destination { font-size: 1.8rem; font-weight: bold; letter-spacing: 2px; }
+.type-text { font-size: 1.2rem; font-weight: bold; padding: 2px 6px; border-radius: 2px; }
+
+.type-local { background-color: #000; color: #fff; border: 1px solid #fff; }
+.type-express { background-color: #ff7e00; color: #fff; border: 1px solid #ff7e00; }
+.type-semi { background-color: #228b22; color: #fff; border: 1px solid #228b22; }
+.type-commuter { background-color: #e65100; color: #fff; border: 1px solid #e65100; }
+.type-ltd { background-color: #cc0066; color: #fff; border: 1px solid #cc0066; }
+.type-route { background-color: #4CAF50; color: #fff; border: 1px solid #4CAF50; }
+.type-closed { background-color: #333; color: #777; border: 1px solid #444; }
+
+.ended-text { color: #888; letter-spacing: 4px; font-size: 1.5rem; font-weight: bold; }
+
+.ticker-wrap {
+  width: 100%;
+  background-color: #222;
+  border: 2px solid #444;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  position: relative;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.ticker-title {
+  background-color: #ff3333;
+  color: white;
+  padding: 0 15px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  font-weight: bold;
+  font-size: 1.2rem;
+  z-index: 10;
+  position: absolute;
+  left: 0;
+}
+.ticker-title.normal { background-color: #333; color: #aaa; }
+.ticker-move {
+  display: inline-block;
+  white-space: nowrap;
+  padding-left: 100%;
+  animation: ticker 20s linear infinite;
+  font-size: 1.3rem;
+  font-weight: bold;
+  color: #ffcc00;
+}
+.ticker-move.normal { animation: none; padding-left: 150px; color: #aaa; font-weight: normal; }
+@keyframes ticker {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-100%, 0, 0); }
+}
+
+.footer-info {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 15px;
+  margin-top: 5px;
+  font-size: 0.9rem;
+  color: #777;
+}
+#dia-type {
+  background-color: #555;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-weight: bold;
+  color: #fff;
+}
+
+@media (max-width: 1024px) { .board { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) {
+  .board { grid-template-columns: 1fr; }
+  .digit-panel { width: 24px; height: 42px; font-size: 2.2rem; }
+  .destination { font-size: 1.5rem; }
+  .ticker-title { font-size: 1rem; padding: 0 10px; }
+  .ticker-move { font-size: 1.1rem; }
+  .ticker-move.normal { padding-left: 100px; }
+}
