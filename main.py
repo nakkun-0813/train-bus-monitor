@@ -10,8 +10,8 @@ app = FastAPI()
 JST = timezone(timedelta(hours=+9), 'JST')
 
 # 静的ファイルとテンプレートのマウント
-app.mount("/static", StaticFiles(directory="static"), name="static")
-templates = Jinja2Templates(directory="templates")
+app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 # ==========================================
 # 0. 移動時間（徒歩分数）の設定
