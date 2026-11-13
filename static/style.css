@@ -49,17 +49,34 @@ body {
 }
 .direction span { font-size: 0.9rem; color: #aaa; }
 
-/* 移動時間バッジ */
+/* 移動時間バッジ & プルダウン */
 .walk-badge {
-  display: inline-block;
-  background-color: #444;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background-color: #333;
   color: #ffd700;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   font-weight: normal;
-  padding: 2px 8px;
-  border-radius: 10px;
-  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  margin-top: 6px;
   border: 1px solid #666;
+}
+
+.walk-select {
+  background-color: #1a1a1a;
+  color: #ffd700;
+  border: 1px solid #888;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  font-weight: bold;
+  padding: 1px 4px;
+  cursor: pointer;
+}
+.walk-select:focus {
+  outline: none;
+  border-color: #ffd700;
 }
 
 .row {

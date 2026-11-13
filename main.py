@@ -26,7 +26,7 @@ if STATIC_DIR.exists():
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-# 移動時間（徒歩分数）
+# デフォルトの移動時間（徒歩分数）
 WALK_TIME_STATION = 15  # 池田駅まで徒歩15分
 WALK_TIME_BUS = 5       # バス停（五月山公園・大広寺）まで徒歩5分
 
@@ -363,41 +363,64 @@ def get_next_two_departures(timetable_list, default_dest, default_kind, offset_m
 
 def get_railway_status():
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "ja,en-US;q=0.7,en;q=0.3"
     }
-    
-    # 1. プライマリ：Yahoo!路線情報
+
+    # 1. プライマリ：Yahoo!路線情報（近畿エリア一覧から宝塚線を抽出）
     try:
-        url_yahoo = "https://transit.yahoo.co.jp/diainfo/284/0"
-        res_y = requests.get(url_yahoo, headers=headers, timeout=4)
-        if res_y.status_code == 200:
-            soup_y = BeautifulSoup(res_y.text, "html.parser")
-            status_box = soup_y.find("div", id="mdServiceStatus")
-            if status_box:
-                dt = status_box.find("dt")
-                dd = status_box.find("dd")
+        url_yahoo_area = "https://transit.yahoo.co.jp/diainfo/area/6"
+        res = requests.get(url_yahoo_area, headers=headers, timeout=5)
+        if res.status_code == 200:
+            soup = BeautifulSoup(res.text, "html.parser")
+            trouble_table = soup.find("div", class_="elmTblData")
+            if trouble_table:
+                for row in trouble_table.find_all("tr"):
+                    row_text = row.get_text()
+                    if "宝塚線" in row_text or "宝塚本線" in row_text:
+                        cols = row.find_all("td")
+                        if len(cols) >= 2:
+                            status_kind = cols[0].get_text(strip=True)
+                            detail = cols[1].get_text(strip=True)
+                            print(f"[Yahoo検知] 宝塚線: {status_kind} - {detail}")
+                            return f"【阪急宝塚線】{status_kind}：{detail}"
+    except Exception as e:
+        print(f"[Yahooエリア取得エラー]: {e}")
+
+    # 2. セカンダリ：Yahoo!宝塚線 単独ページ
+    try:
+        url_yahoo_line = "https://transit.yahoo.co.jp/diainfo/284/0"
+        res_line = requests.get(url_yahoo_line, headers=headers, timeout=5)
+        if res_line.status_code == 200:
+            soup_line = BeautifulSoup(res_line.text, "html.parser")
+            box = soup_line.find("div", id="mdServiceStatus")
+            if box:
+                dt = box.find("dt")
+                dd = box.find("dd")
                 title = dt.get_text(strip=True) if dt else ""
                 detail = dd.get_text(strip=True) if dd else ""
                 if title and "平常" not in title:
+                    print(f"[Yahoo単独検知]: {title} - {detail}")
                     return f"【阪急宝塚線】{title}：{detail}" if detail else f"【阪急宝塚線】{title}"
     except Exception as e:
-        print(f"Yahoo運行情報取得失敗: {e}")
+        print(f"[Yahoo単独エラー]: {e}")
 
-    # 2. バックアップ：阪急電鉄 公式運行情報
+    # 3. バックアップ：阪急公式運行情報
     try:
         url_hankyu = "https://www.hankyu.co.jp/railinfo/index.html"
-        res_h = requests.get(url_hankyu, headers=headers, timeout=4)
+        res_h = requests.get(url_hankyu, headers=headers, timeout=5)
         if res_h.status_code == 200:
             soup_h = BeautifulSoup(res_h.text, "html.parser")
-            page_text = soup_h.get_text()
-            if "宝塚線" in page_text:
-                trouble_elems = soup_h.find_all(["div", "p", "li"], class_=lambda c: c and any(k in c for k in ["trouble", "info", "status", "message"]))
-                for elem in trouble_elems:
-                    text = elem.get_text(strip=True)
-                    if "宝塚線" in text and any(w in text for w in ["遅れ", "見合わせ", "運休", "事故"]):
-                        return f"【公式情報】{text}"
+            body_text = soup_h.get_text()
+            if "宝塚線" in body_text and any(w in body_text for w in ["遅れ", "見合わせ", "運休", "事故", "運転見合わせ"]):
+                for tag in soup_h.find_all(["div", "p", "li"]):
+                    txt = tag.get_text(strip=True)
+                    if "宝塚線" in txt and ("遅れ" in txt or "見合わせ" in txt or "事故" in txt):
+                        print(f"[阪急公式検知]: {txt}")
+                        return f"【公式情報】{txt}"
     except Exception as e:
-        print(f"阪急公式運行情報取得失敗: {e}")
+        print(f"[阪急公式エラー]: {e}")
 
     return "平常運転"
 
@@ -405,21 +428,24 @@ def get_railway_status():
 # 3. エンドポイント定義
 # ==========================================
 @app.get("/api/transit")
-def read_transit_info():
+def read_transit_info(walk_station: int = WALK_TIME_STATION, walk_bus: int = WALK_TIME_BUS):
     logical_date = get_logical_date()
     is_weekend = is_weekend_or_holiday(logical_date)
     
+    # 安全のため範囲内に制限（電車: 0〜30分、バス: 0〜15分）
+    walk_station = max(0, min(30, walk_station))
+    walk_bus = max(0, min(15, walk_bus))
+    
     return {
-        "umeda": get_next_two_departures(get_today_timetable(TIMETABLE["umeda"]), "大阪梅田", "普通", WALK_TIME_STATION),
-        "takarazuka": get_next_two_departures(get_today_timetable(TIMETABLE["takarazuka"]), "宝塚", "普通", WALK_TIME_STATION),
-        "bus_ikeda": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ikeda"]), "阪急池田駅", "路線", WALK_TIME_BUS),
-        "bus_ishibashi": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ishibashi"]), "阪急石橋北口", "路線", WALK_TIME_BUS),
+        "umeda": get_next_two_departures(get_today_timetable(TIMETABLE["umeda"]), "大阪梅田", "普通", walk_station),
+        "takarazuka": get_next_two_departures(get_today_timetable(TIMETABLE["takarazuka"]), "宝塚", "普通", walk_station),
+        "bus_ikeda": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ikeda"]), "阪急池田駅", "路線", walk_bus),
+        "bus_ishibashi": get_next_two_departures(get_today_timetable(TIMETABLE["bus_ishibashi"]), "阪急石橋北口", "路線", walk_bus),
         "is_weekend": is_weekend,
         "status_info": get_railway_status(),
         "updated_at": datetime.now(JST).strftime('%H:%M:%S')
     }
 
-# Render死活監視（HEADメソッド）対応 & Starlette新仕様の引数指定
 @app.api_route("/", methods=["GET", "HEAD"])
 async def read_root(request: Request):
     index_file = TEMPLATES_DIR / "index.html"
@@ -427,6 +453,6 @@ async def read_root(request: Request):
         return templates.TemplateResponse(request=request, name="index.html")
     
     return HTMLResponse(
-        "<h1>運行情報モニタ</h1><p>templates/index.html が見つかりません。リポジトリの配置を確認してください。</p>",
+        "<h1>運行情報モニタ</h1><p>templates/index.html が見つかりません。</p>",
         status_code=200
     )

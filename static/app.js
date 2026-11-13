@@ -14,6 +14,48 @@ const flapTypes = [
   { text: "回送", cls: "type-local" }, { text: "終了", cls: "type-closed" }
 ];
 
+// 保存された徒歩時間を取得（未設定時は電車15分、バス5分。0分も正しく扱う）
+const savedStation = localStorage.getItem('walk_station');
+const savedBus = localStorage.getItem('walk_bus');
+let currentWalkStation = savedStation !== null ? parseInt(savedStation, 10) : 15;
+let currentWalkBus = savedBus !== null ? parseInt(savedBus, 10) : 5;
+
+function initWalkSelectors() {
+  // 電車用セレクトボックス（0〜30分）
+  document.querySelectorAll('.station-walk').forEach(select => {
+    for (let i = 0; i <= 30; i++) {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = i;
+      if (i === currentWalkStation) opt.selected = true;
+      select.appendChild(opt);
+    }
+    select.addEventListener('change', (e) => {
+      currentWalkStation = parseInt(e.target.value, 10);
+      localStorage.setItem('walk_station', currentWalkStation);
+      document.querySelectorAll('.station-walk').forEach(s => s.value = currentWalkStation);
+      fetchTransitData();
+    });
+  });
+
+  // バス用セレクトボックス（0〜15分）
+  document.querySelectorAll('.bus-walk').forEach(select => {
+    for (let i = 0; i <= 15; i++) {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = i;
+      if (i === currentWalkBus) opt.selected = true;
+      select.appendChild(opt);
+    }
+    select.addEventListener('change', (e) => {
+      currentWalkBus = parseInt(e.target.value, 10);
+      localStorage.setItem('walk_bus', currentWalkBus);
+      document.querySelectorAll('.bus-walk').forEach(s => s.value = currentWalkBus);
+      fetchTransitData();
+    });
+  });
+}
+
 function triggerFlap(element, mode, finalData, delayMs) {
   setTimeout(() => {
     let count = 0;
@@ -97,7 +139,7 @@ function buildColumnSkeleton(colId) {
 
 async function fetchTransitData() {
   try {
-    const response = await fetch('/api/transit');
+    const response = await fetch(`/api/transit?walk_station=${currentWalkStation}&walk_bus=${currentWalkBus}`);
     const data = await response.json();
     
     document.getElementById('dia-type').innerText = data.is_weekend ? "土休日ダイヤ" : "平日ダイヤ";
@@ -199,5 +241,6 @@ async function fetchTransitData() {
   }
 }
 
+initWalkSelectors();
 fetchTransitData();
 setInterval(fetchTransitData, 10000);
