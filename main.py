@@ -1,11 +1,12 @@
+import os
 import json
+import time
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 import requests
-from bs4 import BeautifulSoup
 from datetime import datetime, timezone, timedelta
 import jpholiday
 
@@ -31,6 +32,16 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 # 時刻表JSONの読み込み
 with open(TIMETABLE_PATH, "r", encoding="utf-8") as f:
     TIMETABLE = json.load(f)
+
+# ODPT APIキー（環境変数から取得）
+ODPT_API_KEY = os.getenv("ODPT_API_KEY", "")
+
+# 運行情報キャッシュ設定（60秒間保持）
+_status_cache = {
+    "text": "平常運転",
+    "timestamp": 0.0
+}
+CACHE_TTL_SECONDS = 60
 
 # デフォルトの移動時間（徒歩分数）
 WALK_TIME_STATION = 15  # 池田駅まで徒歩15分
@@ -100,64 +111,60 @@ def get_next_two_departures(timetable_list, default_dest, default_kind, offset_m
 
 
 def get_railway_status():
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "ja,en-US;q=0.7,en;q=0.3"
+    """
+    公共交通オープンデータセンター（ODPT）APIから阪急宝塚線の運行情報を取得する（60秒キャッシュ付き）
+    """
+    if not ODPT_API_KEY:
+        print("[ODPT警告] 環境変数 ODPT_API_KEY が設定されていません。")
+        return "平常運転"
+
+    now_ts = time.time()
+    # キャッシュ有効期限内ならAPIを叩かず即座に返す
+    if now_ts - _status_cache["timestamp"] < CACHE_TTL_SECONDS:
+        return _status_cache["text"]
+
+    url = "https://api.odpt.org/api/v4/odpt:TrainInformation"
+    params = {
+        "odpt:operator": "odpt.Operator:Hankyu",
+        "acl:consumerKey": ODPT_API_KEY
     }
 
-    # 1. プライマリ：Yahoo!路線情報（近畿エリア一覧から宝塚線を抽出）
     try:
-        url_yahoo_area = "https://transit.yahoo.co.jp/diainfo/area/6"
-        res = requests.get(url_yahoo_area, headers=headers, timeout=5)
-        if res.status_code == 200:
-            soup = BeautifulSoup(res.text, "html.parser")
-            trouble_table = soup.find("div", class_="elmTblData")
-            if trouble_table:
-                for row in trouble_table.find_all("tr"):
-                    row_text = row.get_text()
-                    if "宝塚線" in row_text or "宝塚本線" in row_text:
-                        cols = row.find_all("td")
-                        if len(cols) >= 2:
-                            status_kind = cols[0].get_text(strip=True)
-                            detail = cols[1].get_text(strip=True)
-                            return f"【阪急宝塚線】{status_kind}：{detail}"
-    except Exception as e:
-        print(f"[Yahooエリア取得エラー]: {e}")
+        res = requests.get(url, params=params, timeout=5)
+        if res.status_code != 200:
+            print(f"[ODPT APIエラー] ステータスコード: {res.status_code}")
+            return _status_cache["text"]
 
-    # 2. セカンダリ：Yahoo!宝塚線 単独ページ
-    try:
-        url_yahoo_line = "https://transit.yahoo.co.jp/diainfo/284/0"
-        res_line = requests.get(url_yahoo_line, headers=headers, timeout=5)
-        if res_line.status_code == 200:
-            soup_line = BeautifulSoup(res_line.text, "html.parser")
-            box = soup_line.find("div", id="mdServiceStatus")
-            if box:
-                dt = box.find("dt")
-                dd = box.find("dd")
-                title = dt.get_text(strip=True) if dt else ""
-                detail = dd.get_text(strip=True) if dd else ""
-                if title and "平常" not in title:
-                    return f"【阪急宝塚線】{title}：{detail}" if detail else f"【阪急宝塚線】{title}"
-    except Exception as e:
-        print(f"[Yahoo単独エラー]: {e}")
+        data_list = res.json()
+        result_text = "平常運転"
 
-    # 3. バックアップ：阪急公式運行情報
-    try:
-        url_hankyu = "https://www.hankyu.co.jp/railinfo/index.html"
-        res_h = requests.get(url_hankyu, headers=headers, timeout=5)
-        if res_h.status_code == 200:
-            soup_h = BeautifulSoup(res_h.text, "html.parser")
-            body_text = soup_h.get_text()
-            if "宝塚線" in body_text and any(w in body_text for w in ["遅れ", "見合わせ", "運休", "事故", "運転見合わせ"]):
-                for tag in soup_h.find_all(["div", "p", "li"]):
-                    txt = tag.get_text(strip=True)
-                    if "宝塚線" in txt and ("遅れ" in txt or "見合わせ" in txt or "事故" in txt):
-                        return f"【公式情報】{txt}"
-    except Exception as e:
-        print(f"[阪急公式エラー]: {e}")
+        for item in data_list:
+            # 宝塚線のレコードを抽出
+            if item.get("odpt:railway") == "odpt.Railway:Hankyu.Takarazuka":
+                status_obj = item.get("odpt:trainInformationStatus", {})
+                text_obj = item.get("odpt:trainInformationText", {})
 
-    return "平常運転"
+                status_ja = status_obj.get("ja", "") if isinstance(status_obj, dict) else str(status_obj)
+                text_ja = text_obj.get("ja", "") if isinstance(text_obj, dict) else str(text_obj)
+
+                # ステータスが存在し「平常」が含まれない場合
+                if status_ja and "平常" not in status_ja:
+                    result_text = f"【阪急宝塚線】{status_ja}：{text_ja}" if text_ja else f"【阪急宝塚線】{status_ja}"
+                    break
+
+                # 本文に異常系の文言がある場合
+                if text_ja and "平常" not in text_ja:
+                    result_text = f"【阪急宝塚線】{text_ja}"
+                    break
+
+        # キャッシュを更新
+        _status_cache["text"] = result_text
+        _status_cache["timestamp"] = now_ts
+        return result_text
+
+    except Exception as e:
+        print(f"[ODPT通信例外]: {e}")
+        return _status_cache["text"]
 
 
 # ==========================================
