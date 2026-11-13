@@ -1,4 +1,3 @@
-import os
 import json
 import time
 from pathlib import Path
@@ -32,9 +31,6 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 # 時刻表JSONの読み込み
 with open(TIMETABLE_PATH, "r", encoding="utf-8") as f:
     TIMETABLE = json.load(f)
-
-# ODPT APIキー（環境変数から取得）
-ODPT_API_KEY = os.getenv("ODPT_API_KEY", "")
 
 # 運行情報キャッシュ設定（60秒間保持）
 _status_cache = {
@@ -112,50 +108,30 @@ def get_next_two_departures(timetable_list, default_dest, default_kind, offset_m
 
 def get_railway_status():
     """
-    公共交通オープンデータセンター（ODPT）APIから阪急宝塚線の運行情報を取得する（60秒キャッシュ付き）
+    鉄道遅延情報JSON API（rti-giken）から阪急宝塚線の遅延状況を60秒キャッシュ付きで取得する
     """
-    if not ODPT_API_KEY:
-        print("[ODPT警告] 環境変数 ODPT_API_KEY が設定されていません。")
-        return "平常運転"
-
     now_ts = time.time()
     # キャッシュ有効期限内ならAPIを叩かず即座に返す
     if now_ts - _status_cache["timestamp"] < CACHE_TTL_SECONDS:
         return _status_cache["text"]
 
-    url = "https://api.odpt.org/api/v4/odpt:TrainInformation"
-    params = {
-        "odpt:operator": "odpt.Operator:Hankyu",
-        "acl:consumerKey": ODPT_API_KEY
-    }
+    url = "https://tetsudo.rti-giken.jp/free/delay.json"
+    result_text = "平常運転"
 
     try:
-        res = requests.get(url, params=params, timeout=5)
-        if res.status_code != 200:
-            print(f"[ODPT APIエラー] ステータスコード: {res.status_code}")
+        res = requests.get(url, timeout=5)
+        if res.status_code == 200:
+            delay_list = res.json()
+            for item in delay_list:
+                name = item.get("name", "")
+                company = item.get("company", "")
+                # 阪急電鉄の宝塚線（または宝塚本線）を検知
+                if "阪急" in company and "宝塚" in name:
+                    result_text = "【阪急宝塚線】現在、遅延または運転見合わせが発生しています。"
+                    break
+        else:
+            print(f"[遅延APIエラー] ステータスコード: {res.status_code}")
             return _status_cache["text"]
-
-        data_list = res.json()
-        result_text = "平常運転"
-
-        for item in data_list:
-            # 宝塚線のレコードを抽出
-            if item.get("odpt:railway") == "odpt.Railway:Hankyu.Takarazuka":
-                status_obj = item.get("odpt:trainInformationStatus", {})
-                text_obj = item.get("odpt:trainInformationText", {})
-
-                status_ja = status_obj.get("ja", "") if isinstance(status_obj, dict) else str(status_obj)
-                text_ja = text_obj.get("ja", "") if isinstance(text_obj, dict) else str(text_obj)
-
-                # ステータスが存在し「平常」が含まれない場合
-                if status_ja and "平常" not in status_ja:
-                    result_text = f"【阪急宝塚線】{status_ja}：{text_ja}" if text_ja else f"【阪急宝塚線】{status_ja}"
-                    break
-
-                # 本文に異常系の文言がある場合
-                if text_ja and "平常" not in text_ja:
-                    result_text = f"【阪急宝塚線】{text_ja}"
-                    break
 
         # キャッシュを更新
         _status_cache["text"] = result_text
@@ -163,7 +139,7 @@ def get_railway_status():
         return result_text
 
     except Exception as e:
-        print(f"[ODPT通信例外]: {e}")
+        print(f"[遅延API通信例外]: {e}")
         return _status_cache["text"]
 
 
