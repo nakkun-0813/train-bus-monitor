@@ -20,15 +20,7 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
-          local-dir: ./
+          local-dir: ./dist/
           server-dir: /www/natsukiyoneda/train-bus-monitor/
           exclude: |
-            **/.git*
-            **/.git/**
-            **/.github/**
-            **/venv/**
-            **/__pycache__/**
-            main.py
-            requirements.txt
-            delay_cache.json
-            README.md
+            **/delay_cache.json
