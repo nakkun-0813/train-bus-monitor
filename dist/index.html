@@ -8,7 +8,13 @@
 </head>
 <body>
 
-<div class="board">
+<div class="mode-bar">
+  <button type="button" class="mode-btn active" data-view="ikeda">🏠 自宅（池田駅・バス）</button>
+  <button type="button" class="mode-btn" data-view="umeda">🏢 帰り（大阪梅田）</button>
+</div>
+
+<!-- 自宅（池田）ビュー -->
+<div class="board" id="board-ikeda">
   <!-- 電車：池田駅 梅田方面 -->
   <div class="column" id="col-umeda">
     <div class="header umeda">
@@ -60,6 +66,45 @@
         <div class="walk-badge">🚶 徒歩 <select class="walk-select bus-walk"></select> 分考慮</div>
         <a class="approach-link" href="https://transfer-cloud.navitime.biz/hankyubus/courses?busstop=00020267" target="_blank" rel="noopener noreferrer">接近情報 ↗</a>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- 帰り（大阪梅田）ビュー -->
+<div class="board board-3col hidden" id="board-umeda">
+  <!-- 総合先発 -->
+  <div class="column" id="col-umeda-all">
+    <div class="header umeda-all">
+      <div class="line-title">阪急電鉄 宝塚線</div>
+      <div class="station-title">大阪梅田駅 / Osaka-umeda Sta.</div>
+    </div>
+    <div class="direction">
+      総合先発（池田停車）<br><span>All Trains to Ikeda</span><br>
+      <div class="walk-badge">🚶 徒歩 <select class="walk-select umeda-walk"></select> 分考慮</div>
+    </div>
+  </div>
+
+  <!-- 優等列車 -->
+  <div class="column" id="col-umeda-express">
+    <div class="header umeda-express">
+      <div class="line-title">阪急電鉄 宝塚線</div>
+      <div class="station-title">大阪梅田駅 / Osaka-umeda Sta.</div>
+    </div>
+    <div class="direction">
+      優等列車（急行・特急等）<br><span>Express / Ltd. Exp.</span><br>
+      <div class="walk-badge">🚶 徒歩 <select class="walk-select umeda-walk"></select> 分考慮</div>
+    </div>
+  </div>
+
+  <!-- 普通 -->
+  <div class="column" id="col-umeda-local">
+    <div class="header umeda-local">
+      <div class="line-title">阪急電鉄 宝塚線</div>
+      <div class="station-title">大阪梅田駅 / Osaka-umeda Sta.</div>
+    </div>
+    <div class="direction">
+      普通（池田停車）<br><span>Local to Ikeda</span><br>
+      <div class="walk-badge">🚶 徒歩 <select class="walk-select umeda-walk"></select> 分考慮</div>
     </div>
   </div>
 </div>

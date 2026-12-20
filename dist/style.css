@@ -357,3 +357,46 @@ body {
   }
   .ticker-link { font-size: 0.78rem; padding: 0 8px; }
 }
+
+/* モード切替バー・大阪梅田ビュー */
+.mode-bar {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.mode-btn {
+  background-color: #1c1c1c;
+  color: #bbb;
+  border: 1px solid #444;
+  border-radius: 20px;
+  padding: 6px 16px;
+  font-size: 0.95rem;
+  font-weight: bold;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.mode-btn:hover {
+  background-color: #2a2a2a;
+  color: #fff;
+}
+.mode-btn.active {
+  background-color: #ffd700;
+  color: #000;
+  border-color: #ffd700;
+}
+
+.board.hidden { display: none; }
+.board-3col { grid-template-columns: repeat(3, 1fr); }
+
+.umeda-all { background-color: #e2d4ff; }
+.umeda-express { background-color: #ffd9b3; }
+.umeda-local { background-color: #cce0ff; }
+
+@media (max-width: 1024px) {
+  .board-3col { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 600px) {
+  .board-3col { grid-template-columns: 1fr; }
+  .mode-btn { font-size: 0.85rem; padding: 6px 12px; }
+}

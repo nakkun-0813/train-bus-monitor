@@ -1,11 +1,18 @@
-const COLUMN_CONFIG = {
+const IKEDA_COLUMN_CONFIG = {
   umeda: { colId: 'col-umeda', category: 'train', defaultDest: '大阪梅田', defaultType: '普通' },
   takarazuka: { colId: 'col-takarazuka', category: 'train', defaultDest: '宝塚', defaultType: '普通' },
   bus_ikeda: { colId: 'col-bus-ikeda', category: 'bus', defaultDest: '阪急池田駅', defaultType: '路線' },
   bus_ishibashi: { colId: 'col-bus-ishibashi', category: 'bus', defaultDest: '阪急石橋北口', defaultType: '路線' }
 };
 
-// ベース候補（timetable.json 内の行き先・種別は起動時に自動マージされる）
+const UMEDA_COLUMN_CONFIG = {
+  umeda_all: { colId: 'col-umeda-all', category: 'train', filter: 'all' },
+  umeda_express: { colId: 'col-umeda-express', category: 'train', filter: 'express' },
+  umeda_local: { colId: 'col-umeda-local', category: 'train', filter: 'local' }
+};
+
+const EXCLUDED_UMEDA_DESTS = new Set(["豊中"]);
+
 const BASE_DESTINATIONS = {
   train: [
     "大阪梅田", "宝塚", "豊中", "池田", "石橋阪大前",
@@ -35,19 +42,26 @@ const DEST_START_OFFSET_MS = 600;
 const ROW2_BASE_DELAY_MS = 3200;
 
 let timetableData = null;
+let umedaTimetableData = null;
 let holidaysMap = {};
 
 const savedStation = localStorage.getItem('walk_station');
 const savedBus = localStorage.getItem('walk_bus');
+const savedUmeda = localStorage.getItem('walk_umeda');
 let currentWalkStation = savedStation !== null ? parseInt(savedStation, 10) : 15;
 let currentWalkBus = savedBus !== null ? parseInt(savedBus, 10) : 5;
+let currentWalkUmeda = savedUmeda !== null ? parseInt(savedUmeda, 10) : 10;
 
-const isColumnBuilt = { umeda: false, takarazuka: false, bus_ikeda: false, bus_ishibashi: false };
+let currentView = 'ikeda';
+
+const isColumnBuilt = {
+  umeda: false, takarazuka: false, bus_ikeda: false, bus_ishibashi: false,
+  umeda_all: false, umeda_express: false, umeda_local: false
+};
 const prevRowData = {
-  umeda: [null, null],
-  takarazuka: [null, null],
-  bus_ikeda: [null, null],
-  bus_ishibashi: [null, null]
+  umeda: [null, null], takarazuka: [null, null],
+  bus_ikeda: [null, null], bus_ishibashi: [null, null],
+  umeda_all: [null, null], umeda_express: [null, null], umeda_local: [null, null]
 };
 
 function getTypeClass(type) {
@@ -61,29 +75,38 @@ function getTypeClass(type) {
   return "type-local";
 }
 
-function buildFlapCandidates(data) {
+function buildFlapCandidates(ikedaData, umedaData) {
   ['train', 'bus'].forEach(category => {
     const destSet = new Set(BASE_DESTINATIONS[category]);
     const typeSet = new Set(BASE_TYPES[category]);
 
-    Object.entries(COLUMN_CONFIG).forEach(([key, cfg]) => {
-      if (cfg.category !== category) return;
-      destSet.add(cfg.defaultDest);
-      typeSet.add(cfg.defaultType);
+    if (ikedaData) {
+      Object.entries(IKEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
+        if (cfg.category !== category) return;
+        destSet.add(cfg.defaultDest);
+        typeSet.add(cfg.defaultType);
 
-      const boardData = data[key];
-      if (!boardData) return;
+        const boardData = ikedaData[key];
+        if (!boardData) return;
+        ['weekday', 'weekend'].forEach(dia => {
+          (boardData[dia] || []).forEach(entry => {
+            const parts = entry.split(":");
+            if (parts.length >= 3 && parts[2] !== "") destSet.add(parts[2]);
+            if (parts.length >= 4 && parts[3] !== "") typeSet.add(parts[3]);
+          });
+        });
+      });
+    }
 
+    if (category === 'train' && umedaData) {
       ['weekday', 'weekend'].forEach(dia => {
-        const list = boardData[dia];
-        if (!Array.isArray(list)) return;
-        list.forEach(entry => {
+        (umedaData[dia] || []).forEach(entry => {
           const parts = entry.split(":");
           if (parts.length >= 3 && parts[2] !== "") destSet.add(parts[2]);
           if (parts.length >= 4 && parts[3] !== "") typeSet.add(parts[3]);
         });
       });
-    });
+    }
 
     destSet.add("営業終了");
     typeSet.add("終了");
@@ -106,9 +129,7 @@ function getJstNow() {
 
 function getLogicalDate(now) {
   const d = new Date(now.getTime());
-  if (d.getHours() < 4) {
-    d.setDate(d.getDate() - 1);
-  }
+  if (d.getHours() < 4) d.setDate(d.getDate() - 1);
   return d;
 }
 
@@ -122,15 +143,12 @@ function formatDateKey(d) {
 function isWeekendOrHoliday(logicalDate) {
   const dow = logicalDate.getDay();
   if (dow === 0 || dow === 6) return true;
-  const key = formatDateKey(logicalDate);
-  return Boolean(holidaysMap[key]);
+  return Boolean(holidaysMap[formatDateKey(logicalDate)]);
 }
 
 function getNextTwoDepartures(timetableList, defaultDest, defaultKind, offsetMinutes, now) {
   let targetMinutes = now.getHours() * 60 + now.getMinutes() + offsetMinutes;
-  if (now.getHours() < 4) {
-    targetMinutes += 24 * 60;
-  }
+  if (now.getHours() < 4) targetMinutes += 24 * 60;
 
   const totalCount = timetableList.length;
   const futureTimes = [];
@@ -145,9 +163,7 @@ function getNextTwoDepartures(timetableList, defaultDest, defaultKind, offsetMin
     const h = parseInt(hStr, 10);
     const m = parseInt(mStr, 10);
     let tMinutes = h * 60 + m;
-    if (h < 4) {
-      tMinutes += 24 * 60;
-    }
+    if (h < 4) tMinutes += 24 * 60;
 
     if (tMinutes > targetMinutes) {
       futureTimes.push({
@@ -163,9 +179,54 @@ function getNextTwoDepartures(timetableList, defaultDest, defaultKind, offsetMin
   return futureTimes;
 }
 
+function filterUmedaList(list, filterMode) {
+  return list.filter(entry => {
+    const parts = entry.split(":");
+    const dest = parts[2] || "宝塚";
+    const kind = parts[3] || "普通";
+    if (EXCLUDED_UMEDA_DESTS.has(dest)) return false;
+    if (filterMode === 'express') return kind !== "普通";
+    if (filterMode === 'local') return kind === "普通";
+    return true;
+  });
+}
+
 // ==========================================
-// 2. UI初期化・パタパタ描画
+// 2. モード切替・UI初期化・パタパタ描画
 // ==========================================
+function setActiveView(view, updateUrl = true) {
+  currentView = (view === 'umeda') ? 'umeda' : 'ikeda';
+  document.getElementById('board-ikeda').classList.toggle('hidden', currentView !== 'ikeda');
+  document.getElementById('board-umeda').classList.toggle('hidden', currentView !== 'umeda');
+
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.view === currentView);
+  });
+
+  if (updateUrl) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', currentView);
+    window.history.replaceState({}, '', url);
+  }
+  renderBoard();
+}
+
+function initModeSwitcher() {
+  const params = new URLSearchParams(window.location.search);
+  const urlView = params.get('view');
+  if (urlView === 'umeda' || urlView === 'ikeda') {
+    currentView = urlView;
+  } else {
+    const h = getJstNow().getHours();
+    currentView = (h >= 16 || h < 4) ? 'umeda' : 'ikeda';
+  }
+
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => setActiveView(btn.dataset.view, true));
+  });
+  setActiveView(currentView, false);
+}
+
 function initWalkSelectors() {
   document.querySelectorAll('.station-walk').forEach(select => {
     for (let i = 0; i <= 30; i++) {
@@ -198,21 +259,28 @@ function initWalkSelectors() {
       renderBoard();
     });
   });
+
+  document.querySelectorAll('.umeda-walk').forEach(select => {
+    for (let i = 0; i <= 30; i++) {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = i;
+      if (i === currentWalkUmeda) opt.selected = true;
+      select.appendChild(opt);
+    }
+    select.addEventListener('change', (e) => {
+      currentWalkUmeda = parseInt(e.target.value, 10);
+      localStorage.setItem('walk_umeda', currentWalkUmeda);
+      document.querySelectorAll('.umeda-walk').forEach(s => s.value = currentWalkUmeda);
+      renderBoard();
+    });
+  });
 }
 
 function clearFlapTimers(element) {
-  if (element._flapTimeout) {
-    clearTimeout(element._flapTimeout);
-    element._flapTimeout = null;
-  }
-  if (element._flapInterval) {
-    clearInterval(element._flapInterval);
-    element._flapInterval = null;
-  }
-  if (element._finishTimeout) {
-    clearTimeout(element._finishTimeout);
-    element._finishTimeout = null;
-  }
+  if (element._flapTimeout) { clearTimeout(element._flapTimeout); element._flapTimeout = null; }
+  if (element._flapInterval) { clearInterval(element._flapInterval); element._flapInterval = null; }
+  if (element._finishTimeout) { clearTimeout(element._finishTimeout); element._finishTimeout = null; }
   element.classList.remove('flapping-anim', 'flap-finish');
 }
 
@@ -227,7 +295,6 @@ function triggerFlap(element, mode, finalData, delayMs, category = 'train') {
     element._flapTimeout = null;
     let count = 0;
     const maxCount = Math.floor(FLAP_DURATION_MS / FLAP_INTERVAL_MS);
-
     let currentIndex = Math.floor(Math.random() * 20);
     element.classList.add('flapping-anim');
 
@@ -298,10 +365,7 @@ function buildColumnSkeleton(colId) {
   }
 }
 
-function updateColumn(colId, dataArray, key) {
-  const cfg = COLUMN_CONFIG[key];
-  const category = cfg ? cfg.category : (key.startsWith('bus') ? 'bus' : 'train');
-
+function updateColumn(colId, dataArray, key, category = 'train') {
   if (!isColumnBuilt[key]) {
     buildColumnSkeleton(colId);
     isColumnBuilt[key] = true;
@@ -332,11 +396,7 @@ function updateColumn(colId, dataArray, key) {
 
       const rowBaseDelay = (index === 1 && firstChanged) ? ROW2_BASE_DELAY_MS : 0;
 
-      // 回転開始前に既存バッジを消去し、予約タイマーもキャンセル
-      if (rowElem._badgeTimeout) {
-        clearTimeout(rowElem._badgeTimeout);
-        rowElem._badgeTimeout = null;
-      }
+      if (rowElem._badgeTimeout) { clearTimeout(rowElem._badgeTimeout); rowElem._badgeTimeout = null; }
       badgeSlot.innerHTML = "";
 
       if (info.is_closed) {
@@ -373,8 +433,6 @@ function updateColumn(colId, dataArray, key) {
 }
 
 function renderBoard() {
-  if (!timetableData) return;
-
   const now = getJstNow();
   const logicalDate = getLogicalDate(now);
   const isWeekend = isWeekendOrHoliday(logicalDate);
@@ -383,11 +441,20 @@ function renderBoard() {
   document.getElementById('dia-type').innerText = isWeekend ? "土休日ダイヤ" : "平日ダイヤ";
   document.getElementById('dia-type').style.backgroundColor = isWeekend ? "#d9534f" : "#5bc0de";
 
-  Object.entries(COLUMN_CONFIG).forEach(([key, cfg]) => {
-    const walkMin = cfg.category === 'bus' ? currentWalkBus : currentWalkStation;
-    const departures = getNextTwoDepartures(timetableData[key][diaKey], cfg.defaultDest, cfg.defaultType, walkMin, now);
-    updateColumn(cfg.colId, departures, key);
-  });
+  if (currentView === 'ikeda' && timetableData) {
+    Object.entries(IKEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
+      const walkMin = cfg.category === 'bus' ? currentWalkBus : currentWalkStation;
+      const departures = getNextTwoDepartures(timetableData[key][diaKey], cfg.defaultDest, cfg.defaultType, walkMin, now);
+      updateColumn(cfg.colId, departures, key, cfg.category);
+    });
+  } else if (currentView === 'umeda' && umedaTimetableData) {
+    const baseList = umedaTimetableData[diaKey] || [];
+    Object.entries(UMEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
+      const filtered = filterUmedaList(baseList, cfg.filter);
+      const departures = getNextTwoDepartures(filtered, "宝塚", "普通", currentWalkUmeda, now);
+      updateColumn(cfg.colId, departures, key, cfg.category);
+    });
+  }
 
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
@@ -396,31 +463,36 @@ function renderBoard() {
 }
 
 // ==========================================
-// 3. 遅延情報取得（阪急公式パーツ・120秒おき）
+// 3. 遅延情報取得（阪急電車・阪急バス統合、120秒おき）
 // ==========================================
-function setTickerState(state, message) {
+function setTickerState(state, message, customTitle = '') {
   const tickerTitle = document.getElementById('ticker-title');
   const tickerText = document.getElementById('ticker-text');
 
   if (state === 'suspended') {
     tickerTitle.className = "ticker-title";
-    tickerTitle.innerText = "運転見合わせ";
+    tickerTitle.innerText = customTitle || "運転見合わせ";
     tickerText.className = "ticker-move";
   } else if (state === 'delay' || state === 'unknown') {
     tickerTitle.className = "ticker-title delay";
-    tickerTitle.innerText = state === 'delay' ? "遅延情報" : "運行情報";
+    tickerTitle.innerText = customTitle || (state === 'delay' ? "遅延情報" : "運行情報");
     tickerText.className = "ticker-move";
+  } else if (state === 'restored') {
+    tickerTitle.className = "ticker-title restored";
+    tickerTitle.innerText = customTitle || "復旧情報";
+    tickerText.className = "ticker-move restored";
   } else if (state === 'error') {
     tickerTitle.className = "ticker-title error";
-    tickerTitle.innerText = "取得エラー";
+    tickerTitle.innerText = customTitle || "取得エラー";
     tickerText.className = "ticker-move normal error";
   } else {
     tickerTitle.className = "ticker-title normal";
-    tickerTitle.innerText = "運行情報";
+    tickerTitle.innerText = customTitle || "運行情報";
     tickerText.className = "ticker-move normal";
   }
 
   tickerText.innerText = message;
+  tickerText.title = message;
 }
 
 async function fetchDelayStatus() {
@@ -430,21 +502,23 @@ async function fetchDelayStatus() {
     const url = mock ? `./delay.php?mock=${encodeURIComponent(mock)}` : './delay.php';
 
     const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
 
-    if (!data || !data.ok || data.state === 'error') {
-      setTickerState('error', (data && data.message) || '運行情報を取得できませんでした。公式ページをご確認ください。');
+    if (!data || !data.ok) {
+      setTickerState(
+        'error',
+        (data && data.message) || '運行情報を取得できませんでした。各公式ページをご確認ください。',
+        (data && data.title) || '取得エラー'
+      );
       return;
     }
 
-    const timeSuffix = data.fetched_time ? `（${data.fetched_time}取得` + (data.stale ? '・再取得待機中）' : '）') : '';
-    setTickerState(data.state, `${data.message} ${timeSuffix}`.trim());
+    const fullText = `${data.message} ${data.time_note || ''}`.trim();
+    setTickerState(data.state, fullText, data.title || '');
   } catch (e) {
     console.warn("遅延情報の取得に失敗しました:", e);
-    setTickerState('error', '運行情報を取得できませんでした。公式ページをご確認ください。');
+    setTickerState('error', '運行情報を取得できませんでした。各公式ページをご確認ください。', '取得エラー');
   }
 }
 
@@ -453,24 +527,24 @@ async function fetchDelayStatus() {
 // ==========================================
 async function init() {
   initWalkSelectors();
+  initModeSwitcher();
 
-  const [ttRes, holRes] = await Promise.allSettled([
+  const [ttRes, umedaRes, holRes] = await Promise.allSettled([
     fetch('./timetable.json').then(r => r.json()),
+    fetch('./timetable_umeda.json').then(r => r.json()),
     fetch('https://holidays-jp.github.io/api/v1/date.json').then(r => r.json())
   ]);
 
-  if (ttRes.status === 'fulfilled') {
-    timetableData = ttRes.value;
-    buildFlapCandidates(timetableData);
-  } else {
+  if (ttRes.status === 'fulfilled') timetableData = ttRes.value;
+  if (umedaRes.status === 'fulfilled') umedaTimetableData = umedaRes.value;
+  if (holRes.status === 'fulfilled') holidaysMap = holRes.value;
+
+  if (!timetableData && !umedaTimetableData) {
     document.getElementById('status').innerText = "時刻表の読み込みに失敗しました";
     return;
   }
 
-  if (holRes.status === 'fulfilled') {
-    holidaysMap = holRes.value;
-  }
-
+  buildFlapCandidates(timetableData, umedaTimetableData);
   renderBoard();
   fetchDelayStatus();
 
