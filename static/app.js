@@ -14,14 +14,95 @@ const flapTypes = [
   { text: "回送", cls: "type-local" }, { text: "終了", cls: "type-closed" }
 ];
 
-// 保存された徒歩時間を取得（未設定時は電車15分、バス5分。0分も正しく扱う）
+let timetableData = null;
+let holidaysMap = {};
+let currentStatusInfo = "平常運転";
+
 const savedStation = localStorage.getItem('walk_station');
 const savedBus = localStorage.getItem('walk_bus');
 let currentWalkStation = savedStation !== null ? parseInt(savedStation, 10) : 15;
 let currentWalkBus = savedBus !== null ? parseInt(savedBus, 10) : 5;
 
+const isColumnBuilt = { umeda: false, takarazuka: false, bus_ikeda: false, bus_ishibashi: false };
+const prevRowData = {
+  umeda: [null, null],
+  takarazuka: [null, null],
+  bus_ikeda: [null, null],
+  bus_ishibashi: [null, null]
+};
+
+// ==========================================
+// 1. 日時・祝日・時刻表計算ロジック
+// ==========================================
+function getJstNow() {
+  const now = new Date();
+  const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+  return new Date(utc + 9 * 3600000);
+}
+
+function getLogicalDate(now) {
+  const d = new Date(now.getTime());
+  if (d.getHours() < 4) {
+    d.setDate(d.getDate() - 1);
+  }
+  return d;
+}
+
+function formatDateKey(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function isWeekendOrHoliday(logicalDate) {
+  const dow = logicalDate.getDay();
+  if (dow === 0 || dow === 6) return true;
+  const key = formatDateKey(logicalDate);
+  return Boolean(holidaysMap[key]);
+}
+
+function getNextTwoDepartures(timetableList, defaultDest, defaultKind, offsetMinutes, now) {
+  let targetMinutes = now.getHours() * 60 + now.getMinutes() + offsetMinutes;
+  if (now.getHours() < 4) {
+    targetMinutes += 24 * 60;
+  }
+
+  const totalCount = timetableList.length;
+  const futureTimes = [];
+
+  for (let idx = 0; idx < totalCount; idx++) {
+    const parts = timetableList[idx].split(":");
+    const hStr = parts[0];
+    const mStr = parts[1];
+    const dest = (parts.length >= 3 && parts[2] !== "") ? parts[2] : defaultDest;
+    const kind = (parts.length >= 4 && parts[3] !== "") ? parts[3] : defaultKind;
+
+    const h = parseInt(hStr, 10);
+    const m = parseInt(mStr, 10);
+    let tMinutes = h * 60 + m;
+    if (h < 4) {
+      tMinutes += 24 * 60;
+    }
+
+    if (tMinutes > targetMinutes) {
+      futureTimes.push({
+        time: `${hStr}:${mStr}`,
+        dest: dest,
+        type: kind,
+        is_last: idx === totalCount - 1,
+        is_closed: false
+      });
+      if (futureTimes.length >= 2) break;
+    }
+  }
+  return futureTimes;
+}
+
+// ==========================================
+// 2. UI初期化・パタパタ描画
+// ==========================================
 function initWalkSelectors() {
-  // 電車用セレクトボックス（0〜30分）
   document.querySelectorAll('.station-walk').forEach(select => {
     for (let i = 0; i <= 30; i++) {
       const opt = document.createElement('option');
@@ -34,11 +115,10 @@ function initWalkSelectors() {
       currentWalkStation = parseInt(e.target.value, 10);
       localStorage.setItem('walk_station', currentWalkStation);
       document.querySelectorAll('.station-walk').forEach(s => s.value = currentWalkStation);
-      fetchTransitData();
+      renderBoard();
     });
   });
 
-  // バス用セレクトボックス（0〜15分）
   document.querySelectorAll('.bus-walk').forEach(select => {
     for (let i = 0; i <= 15; i++) {
       const opt = document.createElement('option');
@@ -51,7 +131,7 @@ function initWalkSelectors() {
       currentWalkBus = parseInt(e.target.value, 10);
       localStorage.setItem('walk_bus', currentWalkBus);
       document.querySelectorAll('.bus-walk').forEach(s => s.value = currentWalkBus);
-      fetchTransitData();
+      renderBoard();
     });
   });
 }
@@ -59,20 +139,20 @@ function initWalkSelectors() {
 function triggerFlap(element, mode, finalData, delayMs) {
   setTimeout(() => {
     let count = 0;
-    const interval = 80; 
+    const interval = 80;
     const duration = 2800;
     const maxCount = Math.floor(duration / interval);
-    
-    let currentIndex = Math.floor(Math.random() * 20); 
+
+    let currentIndex = Math.floor(Math.random() * 20);
     element.classList.add('flapping-anim');
-    
+
     const timer = setInterval(() => {
       count++;
       if (count >= maxCount) {
         clearInterval(timer);
         element.classList.remove('flapping-anim');
         element.classList.add('flap-finish');
-        
+
         if (mode === 'digit') {
           element.innerHTML = `<div class="flap-content">${finalData}</div>`;
         } else if (mode === 'type') {
@@ -99,18 +179,10 @@ function triggerFlap(element, mode, finalData, delayMs) {
   }, delayMs);
 }
 
-const isColumnBuilt = { umeda: false, takarazuka: false, bus_ikeda: false, bus_ishibashi: false };
-const prevRowData = {
-  umeda: [null, null],
-  takarazuka: [null, null],
-  bus_ikeda: [null, null],
-  bus_ishibashi: [null, null]
-};
-
 function buildColumnSkeleton(colId) {
   const column = document.getElementById(colId);
   column.querySelectorAll('.row').forEach(r => r.remove());
-  
+
   for (let i = 0; i < 2; i++) {
     const orderText = i === 0 ? "先発 1st" : "次発 2nd";
     const row = document.createElement('div');
@@ -137,110 +209,160 @@ function buildColumnSkeleton(colId) {
   }
 }
 
-async function fetchTransitData() {
-  try {
-    const response = await fetch(`/api/transit?walk_station=${currentWalkStation}&walk_bus=${currentWalkBus}`);
-    const data = await response.json();
-    
-    document.getElementById('dia-type').innerText = data.is_weekend ? "土休日ダイヤ" : "平日ダイヤ";
-    document.getElementById('dia-type').style.backgroundColor = data.is_weekend ? "#d9534f" : "#5bc0de";
+function updateColumn(colId, dataArray, key) {
+  if (!isColumnBuilt[key]) {
+    buildColumnSkeleton(colId);
+    isColumnBuilt[key] = true;
+  }
 
-    const updateColumn = (colId, dataArray, key) => {
-      const column = document.getElementById(colId);
+  const displayRows = [
+    dataArray[0] || { time: "--:--", dest: "営業終了", type: "--", is_closed: true, is_last: false },
+    dataArray[1] || { time: "--:--", dest: "営業終了", type: "--", is_closed: true, is_last: false }
+  ];
 
-      if (!isColumnBuilt[key]) {
-        buildColumnSkeleton(colId);
-        isColumnBuilt[key] = true;
+  const firstChanged = JSON.stringify(displayRows[0]) !== JSON.stringify(prevRowData[key][0]);
+
+  displayRows.forEach((info, index) => {
+    const curStr = JSON.stringify(info);
+    const prevStr = JSON.stringify(prevRowData[key][index]);
+
+    if (curStr !== prevStr) {
+      const rowElem = document.getElementById(`${colId}-row-${index}`);
+      if (!rowElem) return;
+
+      const badgeSlot = rowElem.querySelector('.badge-slot');
+      const slotH1 = rowElem.querySelector('[data-slot="h1"]');
+      const slotH2 = rowElem.querySelector('[data-slot="h2"]');
+      const slotM1 = rowElem.querySelector('[data-slot="m1"]');
+      const slotM2 = rowElem.querySelector('[data-slot="m2"]');
+      const slotType = rowElem.querySelector('[data-slot="type"]');
+      const slotDest = rowElem.querySelector('[data-slot="dest"]');
+
+      const rowBaseDelay = (index === 1 && firstChanged) ? 3200 : 0;
+
+      if (info.is_closed) {
+        badgeSlot.innerHTML = "";
+        triggerFlap(slotH1, 'digit', '-', rowBaseDelay);
+        triggerFlap(slotH2, 'digit', '-', rowBaseDelay + 100);
+        triggerFlap(slotM1, 'digit', '-', rowBaseDelay + 200);
+        triggerFlap(slotM2, 'digit', '-', rowBaseDelay + 300);
+        triggerFlap(slotType, 'type', { text: "終了", cls: "type-closed" }, rowBaseDelay + 450);
+        triggerFlap(slotDest, 'dest', "営業終了", rowBaseDelay + 600);
+      } else {
+        if (info.is_last) {
+          const badgeText = key.startsWith('bus') ? "終バス" : "終電";
+          badgeSlot.innerHTML = `<span class="last-badge">${badgeText}</span>`;
+        } else {
+          badgeSlot.innerHTML = "";
+        }
+
+        const [hh, mm] = info.time.split(":");
+        let typeClass = "type-local";
+        if (info.type.includes("急行")) typeClass = "type-express";
+        else if (info.type.includes("準急")) typeClass = "type-semi";
+        else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
+        else if (info.type.includes("特急") || info.type.includes("直通特急")) typeClass = "type-ltd";
+        else if (info.type === "路線") typeClass = "type-route";
+
+        triggerFlap(slotH1, 'digit', hh[0], rowBaseDelay);
+        triggerFlap(slotH2, 'digit', hh[1], rowBaseDelay + 100);
+        triggerFlap(slotM1, 'digit', mm[0], rowBaseDelay + 200);
+        triggerFlap(slotM2, 'digit', mm[1], rowBaseDelay + 300);
+        triggerFlap(slotType, 'type', { text: info.type, cls: typeClass }, rowBaseDelay + 450);
+        triggerFlap(slotDest, 'dest', info.dest, rowBaseDelay + 600);
       }
 
-      const displayRows = [
-        dataArray[0] || { time: "--:--", dest: "営業終了", type: "--", is_closed: true, is_last: false },
-        dataArray[1] || { time: "--:--", dest: "営業終了", type: "--", is_closed: true, is_last: false }
-      ];
+      prevRowData[key][index] = info;
+    }
+  });
+}
 
-      const firstChanged = JSON.stringify(displayRows[0]) !== JSON.stringify(prevRowData[key][0]);
+function renderBoard() {
+  if (!timetableData) return;
 
-      displayRows.forEach((info, index) => {
-        const curStr = JSON.stringify(info);
-        const prevStr = JSON.stringify(prevRowData[key][index]);
+  const now = getJstNow();
+  const logicalDate = getLogicalDate(now);
+  const isWeekend = isWeekendOrHoliday(logicalDate);
+  const diaKey = isWeekend ? "weekend" : "weekday";
 
-        if (curStr !== prevStr) {
-          const rowElem = document.getElementById(`${colId}-row-${index}`);
-          if (!rowElem) return;
+  document.getElementById('dia-type').innerText = isWeekend ? "土休日ダイヤ" : "平日ダイヤ";
+  document.getElementById('dia-type').style.backgroundColor = isWeekend ? "#d9534f" : "#5bc0de";
 
-          const badgeSlot = rowElem.querySelector('.badge-slot');
-          const slotH1 = rowElem.querySelector('[data-slot="h1"]');
-          const slotH2 = rowElem.querySelector('[data-slot="h2"]');
-          const slotM1 = rowElem.querySelector('[data-slot="m1"]');
-          const slotM2 = rowElem.querySelector('[data-slot="m2"]');
-          const slotType = rowElem.querySelector('[data-slot="type"]');
-          const slotDest = rowElem.querySelector('[data-slot="dest"]');
+  updateColumn('col-umeda', getNextTwoDepartures(timetableData.umeda[diaKey], "大阪梅田", "普通", currentWalkStation, now), 'umeda');
+  updateColumn('col-takarazuka', getNextTwoDepartures(timetableData.takarazuka[diaKey], "宝塚", "普通", currentWalkStation, now), 'takarazuka');
+  updateColumn('col-bus-ikeda', getNextTwoDepartures(timetableData.bus_ikeda[diaKey], "阪急池田駅", "路線", currentWalkBus, now), 'bus_ikeda');
+  updateColumn('col-bus-ishibashi', getNextTwoDepartures(timetableData.bus_ishibashi[diaKey], "阪急石橋北口", "路線", currentWalkBus, now), 'bus_ishibashi');
 
-          const rowBaseDelay = (index === 1 && firstChanged) ? 3200 : 0;
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  document.getElementById('status').innerText = `最終更新: ${hh}:${mm}:${ss}`;
+}
 
-          if (info.is_closed) {
-            badgeSlot.innerHTML = "";
-            triggerFlap(slotH1, 'digit', '-', rowBaseDelay);
-            triggerFlap(slotH2, 'digit', '-', rowBaseDelay + 100);
-            triggerFlap(slotM1, 'digit', '-', rowBaseDelay + 200);
-            triggerFlap(slotM2, 'digit', '-', rowBaseDelay + 300);
-            triggerFlap(slotType, 'type', { text: "終了", cls: "type-closed" }, rowBaseDelay + 450);
-            triggerFlap(slotDest, 'dest', "営業終了", rowBaseDelay + 600);
-          } else {
-            if (info.is_last) {
-              const badgeText = key.startsWith('bus') ? "終バス" : "終電";
-              badgeSlot.innerHTML = `<span class="last-badge">${badgeText}</span>`;
-            } else {
-              badgeSlot.innerHTML = "";
-            }
+// ==========================================
+// 3. 遅延情報取得（60秒おき）
+// ==========================================
+async function fetchDelayStatus() {
+  try {
+    const res = await fetch('./delay.php');
+    if (!res.ok) return;
+    const delayList = await res.json();
 
-            const [hh, mm] = info.time.split(":");
-            const h1 = hh[0], h2 = hh[1];
-            const m1 = mm[0], m2 = mm[1];
-            
-            let typeClass = "type-local";
-            if (info.type.includes("急行")) typeClass = "type-express";
-            else if (info.type.includes("準急")) typeClass = "type-semi";
-            else if (info.type.includes("通勤特急")) typeClass = "type-commuter";
-            else if (info.type.includes("特急") || info.type.includes("直通特急")) typeClass = "type-ltd";
-            else if (info.type === "路線") typeClass = "type-route";
+    let statusText = "平常運転";
+    for (const item of delayList) {
+      const company = item.company || "";
+      const name = item.name || "";
+      if (company.includes("阪急") && name.includes("宝塚")) {
+        statusText = "【阪急宝塚線】現在、遅延または運転見合わせが発生しています。";
+        break;
+      }
+    }
 
-            triggerFlap(slotH1, 'digit', h1, rowBaseDelay);
-            triggerFlap(slotH2, 'digit', h2, rowBaseDelay + 100);
-            triggerFlap(slotM1, 'digit', m1, rowBaseDelay + 200);
-            triggerFlap(slotM2, 'digit', m2, rowBaseDelay + 300);
-            triggerFlap(slotType, 'type', { text: info.type, cls: typeClass }, rowBaseDelay + 450);
-            triggerFlap(slotDest, 'dest', info.dest, rowBaseDelay + 600);
-          }
-
-          prevRowData[key][index] = info;
-        }
-      });
-    };
-
-    updateColumn('col-umeda', data.umeda, 'umeda');
-    updateColumn('col-takarazuka', data.takarazuka, 'takarazuka');
-    updateColumn('col-bus-ikeda', data.bus_ikeda, 'bus_ikeda');
-    updateColumn('col-bus-ishibashi', data.bus_ishibashi, 'bus_ishibashi');
-    
+    currentStatusInfo = statusText;
     const tickerTitle = document.getElementById('ticker-title');
     const tickerText = document.getElementById('ticker-text');
-    if (data.status_info !== "平常運転") {
+
+    if (currentStatusInfo !== "平常運転") {
       tickerTitle.className = "ticker-title";
       tickerText.className = "ticker-move";
-      tickerText.innerText = data.status_info;
+      tickerText.innerText = currentStatusInfo;
     } else {
       tickerTitle.className = "ticker-title normal";
       tickerText.className = "ticker-move normal";
       tickerText.innerText = "現在、遅延等の情報はありません。";
     }
-    
-    document.getElementById('status').innerText = `最終更新: ${data.updated_at}`;
-  } catch (error) {
-    console.error(error);
+  } catch (e) {
+    console.warn("遅延情報の取得をスキップしました:", e);
   }
 }
 
-initWalkSelectors();
-fetchTransitData();
-setInterval(fetchTransitData, 10000);
+// ==========================================
+// 4. 起動処理
+// ==========================================
+async function init() {
+  initWalkSelectors();
+
+  const [ttRes, holRes] = await Promise.allSettled([
+    fetch('./timetable.json').then(r => r.json()),
+    fetch('https://holidays-jp.github.io/api/v1/date.json').then(r => r.json())
+  ]);
+
+  if (ttRes.status === 'fulfilled') {
+    timetableData = ttRes.value;
+  } else {
+    document.getElementById('status').innerText = "時刻表の読み込みに失敗しました";
+    return;
+  }
+
+  if (holRes.status === 'fulfilled') {
+    holidaysMap = holRes.value;
+  }
+
+  renderBoard();
+  fetchDelayStatus();
+
+  setInterval(renderBoard, 10000);
+  setInterval(fetchDelayStatus, 60000);
+}
+
+init();
