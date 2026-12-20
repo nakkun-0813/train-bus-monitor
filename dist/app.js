@@ -22,13 +22,13 @@ const BASE_DESTINATIONS = {
   ],
   bus: [
     "阪急池田駅", "阪急石橋北口", "ダイハツ本社前", "大阪国際空港", "井口堂",
-    "回送", "貸切", "臨時"
+    "文化会館前", "呉羽の里", "下渋谷", "回送", "貸切", "臨時"
   ]
 };
 
 const BASE_TYPES = {
   train: ["普通", "準急", "急行", "通勤急行", "通勤特急", "特急", "直通特急", "回送"],
-  bus: ["路線", "臨時", "回送"]
+  bus: ["路線", "深夜", "臨時", "回送"]
 };
 
 const flapCandidates = {
@@ -43,29 +43,34 @@ const ROW2_BASE_DELAY_MS = 3200;
 
 let timetableData = null;
 let umedaTimetableData = null;
+let busReturnTimetableData = null;
 let holidaysMap = {};
 
 const savedStation = localStorage.getItem('walk_station');
 const savedBus = localStorage.getItem('walk_bus');
 const savedUmeda = localStorage.getItem('walk_umeda');
+const savedBusReturn = localStorage.getItem('offset_bus_ikeda_return');
 let currentWalkStation = savedStation !== null ? parseInt(savedStation, 10) : 15;
 let currentWalkBus = savedBus !== null ? parseInt(savedBus, 10) : 5;
 let currentWalkUmeda = savedUmeda !== null ? parseInt(savedUmeda, 10) : 10;
+let currentBusReturnOffset = savedBusReturn !== null ? parseInt(savedBusReturn, 10) : 30;
 
 let currentView = 'ikeda';
 
 const isColumnBuilt = {
   umeda: false, takarazuka: false, bus_ikeda: false, bus_ishibashi: false,
-  umeda_all: false, umeda_express: false, umeda_local: false
+  umeda_all: false, umeda_express: false, umeda_local: false, bus_ikeda_return: false
 };
 const prevRowData = {
   umeda: [null, null], takarazuka: [null, null],
   bus_ikeda: [null, null], bus_ishibashi: [null, null],
-  umeda_all: [null, null], umeda_express: [null, null], umeda_local: [null, null]
+  umeda_all: [null, null], umeda_express: [null, null], umeda_local: [null, null],
+  bus_ikeda_return: [null, null]
 };
 
 function getTypeClass(type) {
   if (!type) return "type-local";
+  if (type === "深夜") return "type-midnight";
   if (type.includes("急行")) return "type-express";
   if (type.includes("準急")) return "type-semi";
   if (type.includes("通勤特急")) return "type-commuter";
@@ -75,7 +80,15 @@ function getTypeClass(type) {
   return "type-local";
 }
 
-function buildFlapCandidates(ikedaData, umedaData) {
+function mergeEntriesIntoSets(list, destSet, typeSet) {
+  (list || []).forEach(entry => {
+    const parts = entry.split(":");
+    if (parts.length >= 3 && parts[2] !== "") destSet.add(parts[2]);
+    if (parts.length >= 4 && parts[3] !== "") typeSet.add(parts[3]);
+  });
+}
+
+function buildFlapCandidates(ikedaData, umedaData, busReturnData) {
   ['train', 'bus'].forEach(category => {
     const destSet = new Set(BASE_DESTINATIONS[category]);
     const typeSet = new Set(BASE_TYPES[category]);
@@ -88,24 +101,16 @@ function buildFlapCandidates(ikedaData, umedaData) {
 
         const boardData = ikedaData[key];
         if (!boardData) return;
-        ['weekday', 'weekend'].forEach(dia => {
-          (boardData[dia] || []).forEach(entry => {
-            const parts = entry.split(":");
-            if (parts.length >= 3 && parts[2] !== "") destSet.add(parts[2]);
-            if (parts.length >= 4 && parts[3] !== "") typeSet.add(parts[3]);
-          });
-        });
+        ['weekday', 'weekend'].forEach(dia => mergeEntriesIntoSets(boardData[dia], destSet, typeSet));
       });
     }
 
     if (category === 'train' && umedaData) {
-      ['weekday', 'weekend'].forEach(dia => {
-        (umedaData[dia] || []).forEach(entry => {
-          const parts = entry.split(":");
-          if (parts.length >= 3 && parts[2] !== "") destSet.add(parts[2]);
-          if (parts.length >= 4 && parts[3] !== "") typeSet.add(parts[3]);
-        });
-      });
+      ['weekday', 'weekend'].forEach(dia => mergeEntriesIntoSets(umedaData[dia], destSet, typeSet));
+    }
+
+    if (category === 'bus' && busReturnData) {
+      ['weekday', 'weekend'].forEach(dia => mergeEntriesIntoSets(busReturnData[dia], destSet, typeSet));
     }
 
     destSet.add("営業終了");
@@ -272,6 +277,22 @@ function initWalkSelectors() {
       currentWalkUmeda = parseInt(e.target.value, 10);
       localStorage.setItem('walk_umeda', currentWalkUmeda);
       document.querySelectorAll('.umeda-walk').forEach(s => s.value = currentWalkUmeda);
+      renderBoard();
+    });
+  });
+
+  document.querySelectorAll('.bus-return-offset').forEach(select => {
+    for (let i = 0; i <= 60; i++) {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = i;
+      if (i === currentBusReturnOffset) opt.selected = true;
+      select.appendChild(opt);
+    }
+    select.addEventListener('change', (e) => {
+      currentBusReturnOffset = parseInt(e.target.value, 10);
+      localStorage.setItem('offset_bus_ikeda_return', currentBusReturnOffset);
+      document.querySelectorAll('.bus-return-offset').forEach(s => s.value = currentBusReturnOffset);
       renderBoard();
     });
   });
@@ -447,13 +468,20 @@ function renderBoard() {
       const departures = getNextTwoDepartures(timetableData[key][diaKey], cfg.defaultDest, cfg.defaultType, walkMin, now);
       updateColumn(cfg.colId, departures, key, cfg.category);
     });
-  } else if (currentView === 'umeda' && umedaTimetableData) {
-    const baseList = umedaTimetableData[diaKey] || [];
-    Object.entries(UMEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
-      const filtered = filterUmedaList(baseList, cfg.filter);
-      const departures = getNextTwoDepartures(filtered, "宝塚", "普通", currentWalkUmeda, now);
-      updateColumn(cfg.colId, departures, key, cfg.category);
-    });
+  } else if (currentView === 'umeda') {
+    if (umedaTimetableData) {
+      const baseList = umedaTimetableData[diaKey] || [];
+      Object.entries(UMEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
+        const filtered = filterUmedaList(baseList, cfg.filter);
+        const departures = getNextTwoDepartures(filtered, "宝塚", "普通", currentWalkUmeda, now);
+        updateColumn(cfg.colId, departures, key, cfg.category);
+      });
+    }
+    if (busReturnTimetableData) {
+      const busList = busReturnTimetableData[diaKey] || [];
+      const departures = getNextTwoDepartures(busList, "井口堂", "路線", currentBusReturnOffset, now);
+      updateColumn('col-bus-ikeda-return', departures, 'bus_ikeda_return', 'bus');
+    }
   }
 
   const hh = String(now.getHours()).padStart(2, '0');
@@ -529,14 +557,16 @@ async function init() {
   initWalkSelectors();
   initModeSwitcher();
 
-  const [ttRes, umedaRes, holRes] = await Promise.allSettled([
+  const [ttRes, umedaRes, busReturnRes, holRes] = await Promise.allSettled([
     fetch('./timetable.json').then(r => r.json()),
     fetch('./timetable_umeda.json').then(r => r.json()),
+    fetch('./timetable_bus_ikeda_return.json').then(r => r.json()),
     fetch('https://holidays-jp.github.io/api/v1/date.json').then(r => r.json())
   ]);
 
   if (ttRes.status === 'fulfilled') timetableData = ttRes.value;
   if (umedaRes.status === 'fulfilled') umedaTimetableData = umedaRes.value;
+  if (busReturnRes.status === 'fulfilled') busReturnTimetableData = busReturnRes.value;
   if (holRes.status === 'fulfilled') holidaysMap = holRes.value;
 
   if (!timetableData && !umedaTimetableData) {
@@ -544,7 +574,7 @@ async function init() {
     return;
   }
 
-  buildFlapCandidates(timetableData, umedaTimetableData);
+  buildFlapCandidates(timetableData, umedaTimetableData, busReturnTimetableData);
   renderBoard();
   fetchDelayStatus();
 

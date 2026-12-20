@@ -400,3 +400,5 @@ body {
   .board-3col { grid-template-columns: 1fr; }
   .mode-btn { font-size: 0.85rem; padding: 6px 12px; }
 }
+
+.type-midnight { background-color: #b91c1c; color: #fff; border: 1px solid #fca5a5; }

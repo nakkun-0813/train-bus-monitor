@@ -10,12 +10,11 @@
 
 <div class="mode-bar">
   <button type="button" class="mode-btn active" data-view="ikeda">🏠 自宅（池田駅・バス）</button>
-  <button type="button" class="mode-btn" data-view="umeda">🏢 帰り（大阪梅田）</button>
+  <button type="button" class="mode-btn" data-view="umeda">🏢 帰り（大阪梅田・バス）</button>
 </div>
 
 <!-- 自宅（池田）ビュー -->
 <div class="board" id="board-ikeda">
-  <!-- 電車：池田駅 梅田方面 -->
   <div class="column" id="col-umeda">
     <div class="header umeda">
       <div class="line-title">阪急電鉄 宝塚線</div>
@@ -27,7 +26,6 @@
     </div>
   </div>
 
-  <!-- 電車：池田駅 宝塚方面 -->
   <div class="column" id="col-takarazuka">
     <div class="header takarazuka">
       <div class="line-title">阪急電鉄 宝塚線</div>
@@ -39,7 +37,6 @@
     </div>
   </div>
 
-  <!-- バス：五月山公園・大広寺 池田駅方面 -->
   <div class="column" id="col-bus-ikeda">
     <div class="header bus">
       <div class="line-title">阪急バス</div>
@@ -54,7 +51,6 @@
     </div>
   </div>
 
-  <!-- バス：五月山公園・大広寺 石橋・空港方面 -->
   <div class="column" id="col-bus-ishibashi">
     <div class="header bus">
       <div class="line-title">阪急バス</div>
@@ -71,8 +67,7 @@
 </div>
 
 <!-- 帰り（大阪梅田）ビュー -->
-<div class="board board-3col hidden" id="board-umeda">
-  <!-- 総合先発 -->
+<div class="board hidden" id="board-umeda">
   <div class="column" id="col-umeda-all">
     <div class="header umeda-all">
       <div class="line-title">阪急電鉄 宝塚線</div>
@@ -84,7 +79,6 @@
     </div>
   </div>
 
-  <!-- 優等列車 -->
   <div class="column" id="col-umeda-express">
     <div class="header umeda-express">
       <div class="line-title">阪急電鉄 宝塚線</div>
@@ -96,7 +90,6 @@
     </div>
   </div>
 
-  <!-- 普通 -->
   <div class="column" id="col-umeda-local">
     <div class="header umeda-local">
       <div class="line-title">阪急電鉄 宝塚線</div>
@@ -105,6 +98,20 @@
     <div class="direction">
       普通（池田停車）<br><span>Local to Ikeda</span><br>
       <div class="walk-badge">🚶 徒歩 <select class="walk-select umeda-walk"></select> 分考慮</div>
+    </div>
+  </div>
+
+  <div class="column" id="col-bus-ikeda-return">
+    <div class="header bus">
+      <div class="line-title">阪急バス</div>
+      <div class="station-title">阪急池田駅（五月山公園・大広寺経由）</div>
+    </div>
+    <div class="direction">
+      石澄・呉羽の里 方面<br><span>for Satsukiyama / Kureha</span><br>
+      <div class="bus-actions">
+        <div class="walk-badge">⏱ 移動 <select class="walk-select bus-return-offset"></select> 分考慮</div>
+        <a class="approach-link" href="https://transfer-cloud.navitime.biz/hankyubus/courses?busstop=00020026" target="_blank" rel="noopener noreferrer">接近情報 ↗</a>
+      </div>
     </div>
   </div>
 </div>
