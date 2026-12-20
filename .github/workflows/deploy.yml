@@ -24,6 +24,7 @@ jobs:
           server-dir: /www/natsukiyoneda/train-bus-monitor/
           exclude: |
             **/.git*
+            **/.git/**
             **/.github/**
             **/venv/**
             **/__pycache__/**
