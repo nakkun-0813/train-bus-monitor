@@ -16,7 +16,6 @@ const flapTypes = [
 
 let timetableData = null;
 let holidaysMap = {};
-let currentStatusInfo = "平常運転";
 
 const savedStation = localStorage.getItem('walk_station');
 const savedBus = localStorage.getItem('walk_bus');
@@ -300,39 +299,55 @@ function renderBoard() {
 }
 
 // ==========================================
-// 3. 遅延情報取得（60秒おき）
+// 3. 遅延情報取得（阪急公式パーツ・120秒おき）
 // ==========================================
+function setTickerState(state, message) {
+  const tickerTitle = document.getElementById('ticker-title');
+  const tickerText = document.getElementById('ticker-text');
+
+  if (state === 'suspended') {
+    tickerTitle.className = "ticker-title";
+    tickerTitle.innerText = "運転見合わせ";
+    tickerText.className = "ticker-move";
+  } else if (state === 'delay' || state === 'unknown') {
+    tickerTitle.className = "ticker-title delay";
+    tickerTitle.innerText = state === 'delay' ? "遅延情報" : "運行情報";
+    tickerText.className = "ticker-move";
+  } else if (state === 'error') {
+    tickerTitle.className = "ticker-title error";
+    tickerTitle.innerText = "取得エラー";
+    tickerText.className = "ticker-move normal error";
+  } else {
+    tickerTitle.className = "ticker-title normal";
+    tickerTitle.innerText = "運行情報";
+    tickerText.className = "ticker-move normal";
+  }
+
+  tickerText.innerText = message;
+}
+
 async function fetchDelayStatus() {
   try {
-    const res = await fetch('./delay.php');
-    if (!res.ok) return;
-    const delayList = await res.json();
+    const params = new URLSearchParams(window.location.search);
+    const mock = params.get('mock');
+    const url = mock ? `./delay.php?mock=${encodeURIComponent(mock)}` : './delay.php';
 
-    let statusText = "平常運転";
-    for (const item of delayList) {
-      const company = item.company || "";
-      const name = item.name || "";
-      if (company.includes("阪急") && name.includes("宝塚")) {
-        statusText = "【阪急宝塚線】現在、遅延または運転見合わせが発生しています。";
-        break;
-      }
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+
+    if (!data || !data.ok || data.state === 'error') {
+      setTickerState('error', (data && data.message) || '運行情報を取得できませんでした。公式ページをご確認ください。');
+      return;
     }
 
-    currentStatusInfo = statusText;
-    const tickerTitle = document.getElementById('ticker-title');
-    const tickerText = document.getElementById('ticker-text');
-
-    if (currentStatusInfo !== "平常運転") {
-      tickerTitle.className = "ticker-title";
-      tickerText.className = "ticker-move";
-      tickerText.innerText = currentStatusInfo;
-    } else {
-      tickerTitle.className = "ticker-title normal";
-      tickerText.className = "ticker-move normal";
-      tickerText.innerText = "現在、遅延等の情報はありません。";
-    }
+    const timeSuffix = data.fetched_time ? `（${data.fetched_time}取得` + (data.stale ? '・再取得待機中）' : '）') : '';
+    setTickerState(data.state, `${data.message} ${timeSuffix}`.trim());
   } catch (e) {
-    console.warn("遅延情報の取得をスキップしました:", e);
+    console.warn("遅延情報の取得に失敗しました:", e);
+    setTickerState('error', '運行情報を取得できませんでした。公式ページをご確認ください。');
   }
 }
 
@@ -362,7 +377,7 @@ async function init() {
   fetchDelayStatus();
 
   setInterval(renderBoard, 10000);
-  setInterval(fetchDelayStatus, 60000);
+  setInterval(fetchDelayStatus, 120000);
 }
 
 init();

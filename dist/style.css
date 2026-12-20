@@ -281,3 +281,26 @@ body {
   .ticker-move { font-size: 1.1rem; }
   .ticker-move.normal { padding-left: 100px; }
 }
+
+/* 運行状態別の見出し色・リンク */
+.ticker-title.delay { background-color: #d97706; color: #fff; }
+.ticker-title.error { background-color: #666; color: #fff; }
+.ticker-move.normal { padding-right: 76px; box-sizing: border-box; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ticker-move.error { color: #ffcc66; }
+
+.ticker-link {
+  position: absolute;
+  right: 0;
+  height: 100%;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  background-color: #2b2b2b;
+  color: #ccc;
+  font-size: 0.85rem;
+  text-decoration: none;
+  border-left: 1px solid #444;
+  z-index: 10;
+  white-space: nowrap;
+}
+.ticker-link:hover { background-color: #3d3d3d; color: #fff; }
