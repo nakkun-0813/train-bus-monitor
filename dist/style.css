@@ -43,11 +43,20 @@ body {
 .direction {
   text-align: center;
   font-size: 1.4rem;
-  padding: 10px 0;
+  padding: 10px 6px;
   border-bottom: 2px solid #555;
   background-color: #222;
 }
 .direction span { font-size: 0.9rem; color: #aaa; }
+
+.bus-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
 
 /* 移動時間バッジ & プルダウン */
 .walk-badge {
@@ -62,6 +71,27 @@ body {
   border-radius: 12px;
   margin-top: 6px;
   border: 1px solid #666;
+}
+.bus-actions .walk-badge {
+  margin-top: 0;
+}
+
+.approach-link {
+  display: inline-flex;
+  align-items: center;
+  background-color: #1f3524;
+  color: #b7f5c4;
+  font-size: 0.8rem;
+  font-weight: normal;
+  padding: 4px 10px;
+  border-radius: 12px;
+  border: 1px solid #4c8c5a;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.approach-link:hover {
+  background-color: #2a4931;
+  color: #fff;
 }
 
 .walk-select {
@@ -214,46 +244,86 @@ body {
 
 .ended-text { color: #888; letter-spacing: 4px; font-size: 1.5rem; font-weight: bold; }
 
+/* 運行情報テロップ */
 .ticker-wrap {
   width: 100%;
   background-color: #222;
   border: 2px solid #444;
-  height: 50px;
+  min-height: 50px;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   overflow: hidden;
-  position: relative;
   border-radius: 8px;
   flex-shrink: 0;
 }
 .ticker-title {
   background-color: #ff3333;
-  color: white;
-  padding: 0 15px;
-  height: 100%;
+  color: #fff;
+  padding: 0 14px;
   display: flex;
   align-items: center;
+  justify-content: center;
   font-weight: bold;
-  font-size: 1.2rem;
-  z-index: 10;
-  position: absolute;
-  left: 0;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-.ticker-title.normal { background-color: #333; color: #aaa; }
+.ticker-title.normal { background-color: #333; color: #bbb; }
+.ticker-title.delay { background-color: #d97706; color: #fff; }
+.ticker-title.restored { background-color: #0284c7; color: #fff; }
+.ticker-title.error { background-color: #666; color: #fff; }
+
+.ticker-viewport {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
 .ticker-move {
   display: inline-block;
   white-space: nowrap;
   padding-left: 100%;
-  animation: ticker 20s linear infinite;
-  font-size: 1.3rem;
+  animation: ticker 22s linear infinite;
+  font-size: 1.15rem;
   font-weight: bold;
   color: #ffcc00;
 }
-.ticker-move.normal { animation: none; padding-left: 150px; color: #aaa; font-weight: normal; }
+.ticker-move.normal {
+  animation: none;
+  padding: 6px 14px;
+  color: #bbb;
+  font-weight: normal;
+  font-size: 1rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
+}
+.ticker-move.restored { color: #7dd3fc; }
+.ticker-move.error { color: #ffcc66; }
+
 @keyframes ticker {
   0% { transform: translate3d(0, 0, 0); }
   100% { transform: translate3d(-100%, 0, 0); }
 }
+
+.ticker-links {
+  display: flex;
+  flex-shrink: 0;
+}
+.ticker-link {
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  background-color: #2b2b2b;
+  color: #ccc;
+  font-size: 0.85rem;
+  text-decoration: none;
+  border-left: 1px solid #444;
+  white-space: nowrap;
+}
+.ticker-link:hover { background-color: #3d3d3d; color: #fff; }
 
 .footer-info {
   display: flex;
@@ -277,30 +347,13 @@ body {
   .board { grid-template-columns: 1fr; }
   .digit-panel { width: 24px; height: 42px; font-size: 2.2rem; }
   .destination { font-size: 1.5rem; }
-  .ticker-title { font-size: 1rem; padding: 0 10px; }
-  .ticker-move { font-size: 1.1rem; }
-  .ticker-move.normal { padding-left: 100px; }
+  .ticker-title { font-size: 0.85rem; padding: 0 8px; }
+  .ticker-move { font-size: 1rem; }
+  .ticker-move.normal {
+    white-space: normal;
+    line-height: 1.25;
+    font-size: 0.8rem;
+    padding: 6px 8px;
+  }
+  .ticker-link { font-size: 0.78rem; padding: 0 8px; }
 }
-
-/* 運行状態別の見出し色・リンク */
-.ticker-title.delay { background-color: #d97706; color: #fff; }
-.ticker-title.error { background-color: #666; color: #fff; }
-.ticker-move.normal { padding-right: 76px; box-sizing: border-box; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.ticker-move.error { color: #ffcc66; }
-
-.ticker-link {
-  position: absolute;
-  right: 0;
-  height: 100%;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  background-color: #2b2b2b;
-  color: #ccc;
-  font-size: 0.85rem;
-  text-decoration: none;
-  border-left: 1px solid #444;
-  z-index: 10;
-  white-space: nowrap;
-}
-.ticker-link:hover { background-color: #3d3d3d; color: #fff; }

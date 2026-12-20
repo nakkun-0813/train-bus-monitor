@@ -3,11 +3,15 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, max-age=0');
 
 $cacheFile = __DIR__ . '/delay_cache.json';
-$cacheTtl = 120;      // 正常時のキャッシュ有効期限（秒）: 2分
+$trainCacheTtl = 120; // 鉄道：正常時のキャッシュ（秒）
+$busCacheTtl   = 180; // バス：正常時のキャッシュ（秒）
 $errorRetryTtl = 60;  // 失敗時の再試行間隔（秒）
-$staleMaxAge = 900;   // 失敗時に直前の正常データを維持する上限（秒）: 15分
-$sourceUrl = 'https://www.hankyu.co.jp/railinfo/include/page_railinfo.html';
-$officialUrl = 'https://www.hankyu.co.jp/railinfo/index.html';
+$staleMaxAge   = 900; // 失敗時に直前の正常データを維持する上限（秒）
+
+$trainSourceUrl   = 'https://www.hankyu.co.jp/railinfo/include/page_railinfo.html';
+$trainOfficialUrl = 'https://www.hankyu.co.jp/railinfo/index.html';
+$busSourceUrl     = 'https://www.hankyubus.co.jp/rosen/operations/';
+$busOfficialUrl   = 'https://www.hankyubus.co.jp/rosen/operations/';
 
 function output_json(array $payload): void {
     echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -71,29 +75,38 @@ function clean_text(string $text): string {
     return trim($text);
 }
 
-function node_text_with_breaks(DOMDocument $dom, DOMNode $node): string {
-    $html = $dom->saveHTML($node);
-    if (!is_string($html)) {
-        return clean_text($node->textContent);
-    }
-    $spaced = preg_replace('#</?(?:h[1-6]|p|br|li|div)\b[^>]*>#i', ' ', $html) ?? $html;
-    return clean_text(strip_tags($spaced));
-}
-
-function parse_takarazuka_status(string $html, string $officialUrl): array {
+function load_dom(string $html): ?DOMDocument {
     $prevErrors = libxml_use_internal_errors(true);
     $dom = new DOMDocument();
     $loaded = $dom->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
     libxml_clear_errors();
     libxml_use_internal_errors($prevErrors);
+    return $loaded ? $dom : null;
+}
 
-    if (!$loaded) {
+function node_text_with_breaks(DOMDocument $dom, DOMNode $node): string {
+    $html = $dom->saveHTML($node);
+    if (!is_string($html)) {
+        return clean_text($node->textContent);
+    }
+    $spaced = preg_replace('#</?(?:h[1-6]|p|br|li|div|dt|dd)\b[^>]*>#i', ' ', $html) ?? $html;
+    return clean_text(strip_tags($spaced));
+}
+
+function truncate_text(string $text, int $limit): string {
+    if (mb_strlen($text, 'UTF-8') > $limit) {
+        return mb_substr($text, 0, $limit, 'UTF-8') . '…';
+    }
+    return $text;
+}
+
+function parse_takarazuka_status(string $html, string $officialUrl): array {
+    $dom = load_dom($html);
+    if ($dom === null) {
         return ['ok' => false, 'error' => 'HTML parse failed'];
     }
 
     $xpath = new DOMXPath($dom);
-
-    // 1. sec02 内の各路線ブロックから「宝塚線」を探す
     $lineNodes = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " sec02_inner_cnt_line ")]');
     $found = false;
     $lineText = '';
@@ -123,7 +136,6 @@ function parse_takarazuka_status(string $html, string $officialUrl): array {
         return ['ok' => false, 'error' => 'Takarazuka line status not found'];
     }
 
-    // 2. 状態判定（アイコン名とテキストを併用）
     $state = 'unknown';
     if (strpos($iconSrc, 'icon_railinfo_02') !== false || mb_strpos($lineText, '見合わせ', 0, 'UTF-8') !== false) {
         $state = 'suspended';
@@ -133,7 +145,6 @@ function parse_takarazuka_status(string $html, string $officialUrl): array {
         $state = 'normal';
     }
 
-    // 3. sec03 から詳細テキストを抽出（異常時のみ宝塚線関連を優先）
     $detail = '';
     if ($state !== 'normal') {
         $sec03Nodes = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " sec03_inner_cnt ")]');
@@ -161,7 +172,7 @@ function parse_takarazuka_status(string $html, string $officialUrl): array {
     }
 
     if ($state === 'normal') {
-        $message = '平常運転（20分以上の遅れなし）';
+        $message = '阪急宝塚線：平常運転（20分以上の遅れなし）';
     } elseif ($state === 'suspended') {
         $message = $detail !== ''
             ? "【阪急宝塚線：運転見合わせ】{$detail}"
@@ -171,114 +182,318 @@ function parse_takarazuka_status(string $html, string $officialUrl): array {
             ? "【阪急宝塚線：遅延】{$detail}"
             : "【阪急宝塚線】現在、遅延が発生しています。（{$lineText}）";
     } else {
-        // 想定外の文言（例：運転再開など）も見逃さずに表示
         $message = $detail !== ''
             ? "【阪急宝塚線：{$lineText}】{$detail}"
             : "【阪急宝塚線】{$lineText}";
     }
 
-    if (mb_strlen($message, 'UTF-8') > 300) {
-        $message = mb_substr($message, 0, 300, 'UTF-8') . '…';
-    }
-
+    $now = time();
     return [
         'ok'           => true,
         'state'        => $state,
         'line_status'  => $lineText,
-        'detail'       => $detail,
-        'message'      => $message,
+        'detail'       => truncate_text($detail, 220),
+        'message'      => truncate_text($message, 260),
         'source_url'   => $officialUrl,
-        'fetched_at'   => time(),
-        'fetched_time' => gmdate('H:i', time() + 9 * 3600),
+        'fetched_at'   => $now,
+        'fetched_time' => gmdate('H:i', $now + 9 * 3600),
         'stale'        => false,
     ];
 }
 
-// 表示確認用モック（?mock=delay / ?mock=suspended / ?mock=error）
-$mock = $_GET['mock'] ?? '';
-if ($mock === 'delay') {
-    output_json([
+function parse_hankyu_bus_ikeda(string $html, string $officialUrl): array {
+    $dom = load_dom($html);
+    if ($dom === null) {
+        return ['ok' => false, 'error' => 'HTML parse failed'];
+    }
+
+    $xpath = new DOMXPath($dom);
+    $h2Nodes = $xpath->query('//h2[contains(concat(" ", normalize-space(@class), " "), " headStyle2 ") and contains(normalize-space(.), "池田市")]');
+    if (!$h2Nodes || $h2Nodes->length === 0) {
+        return ['ok' => false, 'error' => 'Ikeda heading not found'];
+    }
+
+    $opNodes = [];
+    $sib = $h2Nodes->item(0)->nextSibling;
+    while ($sib !== null) {
+        if ($sib instanceof DOMElement) {
+            $tag = strtolower($sib->tagName);
+            $id = $sib->getAttribute('id');
+            if ($tag === 'h2' || in_array($id, ['osaka', 'hyogo', 'kyoto'], true)) {
+                break;
+            }
+            $cls = ' ' . preg_replace('/\s+/', ' ', trim($sib->getAttribute('class'))) . ' ';
+            if (strpos($cls, ' operationsMain ') !== false) {
+                $opNodes[] = $sib;
+            }
+            $nested = $xpath->query('.//*[contains(concat(" ", normalize-space(@class), " "), " operationsMain ")]', $sib);
+            if ($nested !== false) {
+                foreach ($nested as $n) {
+                    $opNodes[] = $n;
+                }
+            }
+        }
+        $sib = $sib->nextSibling;
+    }
+
+    if (empty($opNodes)) {
+        return ['ok' => false, 'error' => 'Ikeda operationsMain not found'];
+    }
+
+    $activeItems = [];
+    $restoredItems = [];
+    $otherItems = [];
+
+    foreach ($opNodes as $node) {
+        $text = node_text_with_breaks($dom, $node);
+        $text = preg_replace('/(?:運休|延着)証明書はこちら/u', '', $text) ?? $text;
+        $text = clean_text($text);
+
+        if ($text === '' || mb_strpos($text, '現在、運休情報はございません', 0, 'UTF-8') !== false) {
+            continue;
+        }
+
+        $hasRestored = (
+            mb_strpos($text, '復旧済', 0, 'UTF-8') !== false ||
+            mb_strpos($text, '【運行再開】', 0, 'UTF-8') !== false ||
+            mb_strpos($text, '通常運行を再開', 0, 'UTF-8') !== false
+        );
+        $hasDisruption = (
+            mb_strpos($text, '運休', 0, 'UTF-8') !== false ||
+            mb_strpos($text, '迂回', 0, 'UTF-8') !== false ||
+            mb_strpos($text, '見合わせ', 0, 'UTF-8') !== false ||
+            mb_strpos($text, '休止', 0, 'UTF-8') !== false
+        );
+
+        if ($hasRestored) {
+            $restoredItems[] = $text;
+        } elseif ($hasDisruption) {
+            $activeItems[] = $text;
+        } else {
+            $otherItems[] = $text;
+        }
+    }
+
+    if (!empty($activeItems)) {
+        $state = 'suspended';
+        $lineStatus = '運休・迂回あり';
+        $detail = implode(' ／ ', $activeItems);
+        $message = "【阪急バス（池田市）：運休・迂回】{$detail}";
+    } elseif (!empty($otherItems)) {
+        $state = 'unknown';
+        $lineStatus = '運行情報あり';
+        $detail = implode(' ／ ', $otherItems);
+        $message = "【阪急バス（池田市）】{$detail}";
+    } elseif (!empty($restoredItems)) {
+        $state = 'restored';
+        $lineStatus = '復旧情報あり';
+        $detail = implode(' ／ ', $restoredItems);
+        $message = "【阪急バス（池田市）：復旧情報】{$detail}";
+    } else {
+        $state = 'normal';
+        $lineStatus = '運休情報なし';
+        $detail = '';
+        $message = '阪急バス（池田市）：運休情報なし';
+    }
+
+    $now = time();
+    return [
         'ok'           => true,
-        'state'        => 'delay',
-        'line_status'  => '遅延あり',
-        'detail'       => '（テスト表示）宝塚線では、車両点検の影響により約25分の遅れが発生しています。',
-        'message'      => '【阪急宝塚線：遅延】（テスト表示）宝塚線では、車両点検の影響により約25分の遅れが発生しています。',
+        'state'        => $state,
+        'line_status'  => $lineStatus,
+        'detail'       => truncate_text($detail, 160),
+        'message'      => truncate_text($message, 200),
         'source_url'   => $officialUrl,
-        'fetched_at'   => time(),
-        'fetched_time' => gmdate('H:i', time() + 9 * 3600),
+        'fetched_at'   => $now,
+        'fetched_time' => gmdate('H:i', $now + 9 * 3600),
         'stale'        => false,
-    ]);
-} elseif ($mock === 'suspended') {
-    output_json([
-        'ok'           => true,
-        'state'        => 'suspended',
-        'line_status'  => '運転見合わせ',
-        'detail'       => '（テスト表示）宝塚線は全線で運転を見合わせています。',
-        'message'      => '【阪急宝塚線：運転見合わせ】（テスト表示）宝塚線は全線で運転を見合わせています。',
-        'source_url'   => $officialUrl,
-        'fetched_at'   => time(),
-        'fetched_time' => gmdate('H:i', time() + 9 * 3600),
-        'stale'        => false,
-    ]);
-} elseif ($mock === 'error') {
-    output_json([
+    ];
+}
+
+function make_error_entry(string $label, string $officialUrl, int $now): array {
+    return [
         'ok'           => false,
         'state'        => 'error',
-        'line_status'  => '',
+        'line_status'  => '取得エラー',
         'detail'       => '',
-        'message'      => '運行情報を取得できませんでした。公式ページをご確認ください。',
+        'message'      => "{$label}：取得エラー",
         'source_url'   => $officialUrl,
         'fetched_at'   => 0,
         'fetched_time' => '',
         'stale'        => true,
-    ]);
+        '_checked_at'  => $now,
+    ];
+}
+
+function refresh_source(
+    ?array $cached,
+    int $now,
+    int $normalTtl,
+    int $errorRetryTtl,
+    int $staleMaxAge,
+    string $sourceUrl,
+    string $officialUrl,
+    string $label,
+    callable $parser
+): array {
+    if (is_array($cached)) {
+        $checkedAt = (int)($cached['_checked_at'] ?? 0);
+        $ttl = (!empty($cached['ok']) && empty($cached['stale'])) ? $normalTtl : $errorRetryTtl;
+        if (($now - $checkedAt) < $ttl) {
+            return $cached;
+        }
+    }
+
+    $res = fetch_html($sourceUrl);
+    if ($res['ok']) {
+        $parsed = $parser($res['html'], $officialUrl);
+        if (!empty($parsed['ok'])) {
+            $parsed['_checked_at'] = $now;
+            return $parsed;
+        }
+    }
+
+    if (is_array($cached) && !empty($cached['ok']) && ($now - (int)($cached['fetched_at'] ?? 0)) <= $staleMaxAge) {
+        $stale = $cached;
+        $stale['stale'] = true;
+        $stale['_checked_at'] = $now;
+        return $stale;
+    }
+
+    return make_error_entry($label, $officialUrl, $now);
+}
+
+function strip_internal(array $entry): array {
+    unset($entry['_checked_at']);
+    return $entry;
+}
+
+function build_combined_response(array $trainRaw, array $busRaw): array {
+    $train = strip_internal($trainRaw);
+    $bus   = strip_internal($busRaw);
+
+    $severity = [
+        'normal'    => 0,
+        'restored'  => 1,
+        'unknown'   => 2,
+        'delay'     => 3,
+        'suspended' => 4,
+        'error'     => -1,
+    ];
+
+    $tOk = !empty($train['ok']);
+    $bOk = !empty($bus['ok']);
+    $tSev = $tOk ? ($severity[$train['state']] ?? 2) : -1;
+    $bSev = $bOk ? ($severity[$bus['state']] ?? 2) : -1;
+
+    if (!$tOk && !$bOk) {
+        $state = 'error';
+        $title = '取得エラー';
+        $message = '運行情報を取得できませんでした。各公式ページをご確認ください。';
+    } elseif ($tSev >= 2 || $bSev >= 2) {
+        if ($tSev >= $bSev) {
+            $state = $train['state'];
+            $title = $state === 'suspended' ? '運転見合わせ' : ($state === 'delay' ? '遅延情報' : '運行情報');
+            $message = "{$train['message']} ／ {$bus['message']}";
+        } else {
+            $state = $bus['state'];
+            $title = $state === 'suspended' ? 'バス運休等' : 'バス運行情報';
+            $message = "{$bus['message']} ／ {$train['message']}";
+        }
+    } elseif (!$tOk || !$bOk) {
+        $state = 'error';
+        $title = '一部取得エラー';
+        $message = $tOk
+            ? "{$train['message']} ／ {$bus['message']}"
+            : "{$bus['message']} ／ {$train['message']}";
+    } elseif ($tSev === 1 || $bSev === 1) {
+        $state = 'restored';
+        $title = '復旧情報';
+        $message = $bSev === 1
+            ? "{$bus['message']} ／ {$train['message']}"
+            : "{$train['message']} ／ {$bus['message']}";
+    } else {
+        $state = 'normal';
+        $title = '運行情報';
+        $message = "{$train['message']} ／ {$bus['message']}";
+    }
+
+    if ($tOk && $bOk) {
+        if ($train['fetched_time'] === $bus['fetched_time'] && empty($train['stale']) && empty($bus['stale'])) {
+            $timeNote = "（{$train['fetched_time']}取得）";
+        } else {
+            $tTag = $train['fetched_time'] . (!empty($train['stale']) ? '・待機' : '');
+            $bTag = $bus['fetched_time'] . (!empty($bus['stale']) ? '・待機' : '');
+            $timeNote = "（鉄道{$tTag}／バス{$bTag}取得）";
+        }
+    } elseif ($tOk) {
+        $timeNote = "（鉄道{$train['fetched_time']}" . (!empty($train['stale']) ? '・再取得待機中' : '取得') . '）';
+    } elseif ($bOk) {
+        $timeNote = "（バス{$bus['fetched_time']}" . (!empty($bus['stale']) ? '・再取得待機中' : '取得') . '）';
+    } else {
+        $timeNote = '';
+    }
+
+    return [
+        'ok'           => ($tOk || $bOk),
+        'state'        => $state,
+        'title'        => $title,
+        'message'      => $message,
+        'time_note'    => $timeNote,
+        'stale'        => (!empty($train['stale']) || !empty($bus['stale'])),
+        'train'        => $train,
+        'bus'          => $bus,
+    ];
+}
+
+// 表示テスト用モック（?mock=delay / suspended / bus_suspend / bus_restored / both / error）
+$mock = $_GET['mock'] ?? '';
+if ($mock !== '') {
+    $now = time();
+    $hm = gmdate('H:i', $now + 9 * 3600);
+    $okTrain = ['ok' => true, 'state' => 'normal', 'line_status' => '平常運転', 'detail' => '', 'message' => '阪急宝塚線：平常運転（20分以上の遅れなし）', 'source_url' => $trainOfficialUrl, 'fetched_at' => $now, 'fetched_time' => $hm, 'stale' => false];
+    $okBus   = ['ok' => true, 'state' => 'normal', 'line_status' => '運休情報なし', 'detail' => '', 'message' => '阪急バス（池田市）：運休情報なし', 'source_url' => $busOfficialUrl, 'fetched_at' => $now, 'fetched_time' => $hm, 'stale' => false];
+
+    if ($mock === 'delay') {
+        $okTrain = ['ok' => true, 'state' => 'delay', 'line_status' => '遅延あり', 'detail' => '（テスト）車両点検の影響により約25分の遅れが発生しています。', 'message' => '【阪急宝塚線：遅延】（テスト）車両点検の影響により約25分の遅れが発生しています。', 'source_url' => $trainOfficialUrl, 'fetched_at' => $now, 'fetched_time' => $hm, 'stale' => false];
+        output_json(build_combined_response($okTrain, $okBus));
+    } elseif ($mock === 'suspended') {
+        $okTrain = ['ok' => true, 'state' => 'suspended', 'line_status' => '運転見合わせ', 'detail' => '（テスト）宝塚線は全線で運転を見合わせています。', 'message' => '【阪急宝塚線：運転見合わせ】（テスト）宝塚線は全線で運転を見合わせています。', 'source_url' => $trainOfficialUrl, 'fetched_at' => $now, 'fetched_time' => $hm, 'stale' => false];
+        output_json(build_combined_response($okTrain, $okBus));
+    } elseif ($mock === 'bus_suspend') {
+        $okBus = ['ok' => true, 'state' => 'suspended', 'line_status' => '運休・迂回あり', 'detail' => '（テスト）池田市内で通行止めのため一部便で運休・迂回運行を実施しています。', 'message' => '【阪急バス（池田市）：運休・迂回】（テスト）池田市内で通行止めのため一部便で運休・迂回運行を実施しています。', 'source_url' => $busOfficialUrl, 'fetched_at' => $now, 'fetched_time' => $hm, 'stale' => false];
+        output_json(build_combined_response($okTrain, $okBus));
+    } elseif ($mock === 'bus_restored') {
+        $okBus = ['ok' => true, 'state' => 'restored', 'line_status' => '復旧情報あり', 'detail' => '（テスト）復旧済【運行再開】通常運行を再開しました。', 'message' => '【阪急バス（池田市）：復旧情報】（テスト）復旧済【運行再開】通常運行を再開しました。', 'source_url' => $busOfficialUrl, 'fetched_at' => $now, 'fetched_time' => $hm, 'stale' => false];
+        output_json(build_combined_response($okTrain, $okBus));
+    } elseif ($mock === 'both') {
+        $okTrain = ['ok' => true, 'state' => 'delay', 'line_status' => '遅延あり', 'detail' => '（テスト）宝塚線に約20分の遅れ。', 'message' => '【阪急宝塚線：遅延】（テスト）宝塚線に約20分の遅れ。', 'source_url' => $trainOfficialUrl, 'fetched_at' => $now, 'fetched_time' => $hm, 'stale' => false];
+        $okBus = ['ok' => true, 'state' => 'suspended', 'line_status' => '運休・迂回あり', 'detail' => '（テスト）池田市内の一部系統で迂回運行中。', 'message' => '【阪急バス（池田市）：運休・迂回】（テスト）池田市内の一部系統で迂回運行中。', 'source_url' => $busOfficialUrl, 'fetched_at' => $now, 'fetched_time' => $hm, 'stale' => false];
+        output_json(build_combined_response($okTrain, $okBus));
+    } elseif ($mock === 'error') {
+        output_json(build_combined_response(
+            make_error_entry('阪急宝塚線', $trainOfficialUrl, $now),
+            make_error_entry('阪急バス（池田市）', $busOfficialUrl, $now)
+        ));
+    }
 }
 
 $now = time();
-$cache = read_cache($cacheFile);
+$rawCache = read_cache($cacheFile);
+$cachedTrain = (is_array($rawCache) && isset($rawCache['train']) && is_array($rawCache['train'])) ? $rawCache['train'] : null;
+$cachedBus   = (is_array($rawCache) && isset($rawCache['bus']) && is_array($rawCache['bus'])) ? $rawCache['bus'] : null;
 
-if ($cache !== null) {
-    $checkedAt = (int)($cache['_checked_at'] ?? 0);
-    $ttl = (!empty($cache['ok']) && empty($cache['stale'])) ? $cacheTtl : $errorRetryTtl;
-    if (($now - $checkedAt) < $ttl) {
-        unset($cache['_checked_at']);
-        output_json($cache);
-    }
+$trainNext = refresh_source(
+    $cachedTrain, $now, $trainCacheTtl, $errorRetryTtl, $staleMaxAge,
+    $trainSourceUrl, $trainOfficialUrl, '阪急宝塚線', 'parse_takarazuka_status'
+);
+$busNext = refresh_source(
+    $cachedBus, $now, $busCacheTtl, $errorRetryTtl, $staleMaxAge,
+    $busSourceUrl, $busOfficialUrl, '阪急バス（池田市）', 'parse_hankyu_bus_ikeda'
+);
+
+if ($trainNext !== $cachedTrain || $busNext !== $cachedBus) {
+    write_cache($cacheFile, ['train' => $trainNext, 'bus' => $busNext]);
 }
 
-$res = fetch_html($sourceUrl);
-if ($res['ok']) {
-    $parsed = parse_takarazuka_status($res['html'], $officialUrl);
-    if ($parsed['ok']) {
-        $toSave = $parsed;
-        $toSave['_checked_at'] = $now;
-        write_cache($cacheFile, $toSave);
-        output_json($parsed);
-    }
-}
-
-// 取得・解析失敗時：直近15分以内の正常キャッシュがあれば stale として返す
-if ($cache !== null && !empty($cache['ok']) && ($now - (int)($cache['fetched_at'] ?? 0)) <= $staleMaxAge) {
-    $staleData = $cache;
-    $staleData['stale'] = true;
-    $staleData['_checked_at'] = $now;
-    write_cache($cacheFile, $staleData);
-    unset($staleData['_checked_at']);
-    output_json($staleData);
-}
-
-$errPayload = [
-    'ok'           => false,
-    'state'        => 'error',
-    'line_status'  => '',
-    'detail'       => '',
-    'message'      => '運行情報を取得できませんでした。公式ページをご確認ください。',
-    'source_url'   => $officialUrl,
-    'fetched_at'   => 0,
-    'fetched_time' => '',
-    'stale'        => true,
-    '_checked_at'  => $now,
-];
-write_cache($cacheFile, $errPayload);
-unset($errPayload['_checked_at']);
-output_json($errPayload);
+output_json(build_combined_response($trainNext, $busNext));
