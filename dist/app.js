@@ -462,26 +462,26 @@ function renderBoard() {
   document.getElementById('dia-type').innerText = isWeekend ? "土休日ダイヤ" : "平日ダイヤ";
   document.getElementById('dia-type').style.backgroundColor = isWeekend ? "#d9534f" : "#5bc0de";
 
-  if (currentView === 'ikeda' && timetableData) {
-    Object.entries(IKEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
-      const walkMin = cfg.category === 'bus' ? currentWalkBus : currentWalkStation;
-      const departures = getNextTwoDepartures(timetableData[key][diaKey], cfg.defaultDest, cfg.defaultType, walkMin, now);
-      updateColumn(cfg.colId, departures, key, cfg.category);
-    });
-  } else if (currentView === 'umeda') {
-    if (umedaTimetableData) {
-      const baseList = umedaTimetableData[diaKey] || [];
-      Object.entries(UMEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
-        const filtered = filterUmedaList(baseList, cfg.filter);
-        const departures = getNextTwoDepartures(filtered, "宝塚", "普通", currentWalkUmeda, now);
+  if (currentView === 'ikeda') {
+    if (timetableData) {
+      Object.entries(IKEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
+        const walkMin = cfg.category === 'bus' ? currentWalkBus : currentWalkStation;
+        const list = (timetableData[key] && Array.isArray(timetableData[key][diaKey])) ? timetableData[key][diaKey] : [];
+        const departures = getNextTwoDepartures(list, cfg.defaultDest, cfg.defaultType, walkMin, now);
         updateColumn(cfg.colId, departures, key, cfg.category);
       });
     }
-    if (busReturnTimetableData) {
-      const busList = busReturnTimetableData[diaKey] || [];
-      const departures = getNextTwoDepartures(busList, "井口堂", "路線", currentBusReturnOffset, now);
-      updateColumn('col-bus-ikeda-return', departures, 'bus_ikeda_return', 'bus');
-    }
+  } else if (currentView === 'umeda') {
+    const baseList = (umedaTimetableData && Array.isArray(umedaTimetableData[diaKey])) ? umedaTimetableData[diaKey] : [];
+    Object.entries(UMEDA_COLUMN_CONFIG).forEach(([key, cfg]) => {
+      const filtered = filterUmedaList(baseList, cfg.filter);
+      const departures = getNextTwoDepartures(filtered, "宝塚", "普通", currentWalkUmeda, now);
+      updateColumn(cfg.colId, departures, key, cfg.category);
+    });
+
+    const busList = (busReturnTimetableData && Array.isArray(busReturnTimetableData[diaKey])) ? busReturnTimetableData[diaKey] : [];
+    const busDepartures = getNextTwoDepartures(busList, "井口堂", "路線", currentBusReturnOffset, now);
+    updateColumn('col-bus-ikeda-return', busDepartures, 'bus_ikeda_return', 'bus');
   }
 
   const hh = String(now.getHours()).padStart(2, '0');
@@ -557,21 +557,33 @@ async function init() {
   initWalkSelectors();
   initModeSwitcher();
 
+  const fetchJson = async (path) => {
+    const res = await fetch(path, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    return res.json();
+  };
+
   const [ttRes, umedaRes, busReturnRes, holRes] = await Promise.allSettled([
-    fetch('./timetable.json').then(r => r.json()),
-    fetch('./timetable_umeda.json').then(r => r.json()),
-    fetch('./timetable_bus_ikeda_return.json').then(r => r.json()),
-    fetch('https://holidays-jp.github.io/api/v1/date.json').then(r => r.json())
+    fetchJson('./timetable.json'),
+    fetchJson('./timetable_umeda.json'),
+    fetchJson('./timetable_bus_ikeda_return.json'),
+    fetchJson('https://holidays-jp.github.io/api/v1/date.json')
   ]);
 
+  const missing = [];
   if (ttRes.status === 'fulfilled') timetableData = ttRes.value;
+  else missing.push('timetable.json');
+
   if (umedaRes.status === 'fulfilled') umedaTimetableData = umedaRes.value;
+  else missing.push('timetable_umeda.json');
+
   if (busReturnRes.status === 'fulfilled') busReturnTimetableData = busReturnRes.value;
+  else missing.push('timetable_bus_ikeda_return.json');
+
   if (holRes.status === 'fulfilled') holidaysMap = holRes.value;
 
-  if (!timetableData && !umedaTimetableData) {
-    document.getElementById('status').innerText = "時刻表の読み込みに失敗しました";
-    return;
+  if (missing.length > 0) {
+    console.warn('時刻表の読み込みに失敗:', missing.join(', '));
   }
 
   buildFlapCandidates(timetableData, umedaTimetableData, busReturnTimetableData);
